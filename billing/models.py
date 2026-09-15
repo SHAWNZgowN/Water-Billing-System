@@ -6,6 +6,9 @@ class AuditLogQuerySet(models.QuerySet):
     def delete(self):
         raise ValueError('AuditLog records cannot be deleted.')
 
+    def update(self, **kwargs):
+        raise ValueError('AuditLog records are immutable and cannot be updated.')
+
 
 class AuditLogManager(models.Manager):
     def get_queryset(self):

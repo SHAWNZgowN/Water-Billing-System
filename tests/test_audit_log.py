@@ -59,3 +59,9 @@ class TestAuditLogImmutability:
         with pytest.raises(ValueError):
             log.delete()
         assert AuditLog.objects.filter(pk=pk).exists()
+
+    def test_cannot_bulk_update(self, db):
+        """Bulk update via queryset is blocked — closes the update() bypass."""
+        AuditLogFactory.create_batch(2, action='original')
+        with pytest.raises(ValueError, match='immutable'):
+            AuditLog.objects.filter(action='original').update(action='tampered')
