@@ -37,7 +37,7 @@ class TestAuditLogAdminPermissions:
         assert response.status_code == 403
 
     def test_cannot_delete_audit_log_via_admin(self, client, admin_user, db):
-        from tests.factories import AuditLogFactory
+        from apps.billing.tests.factories import AuditLogFactory
         log = AuditLogFactory()
         client.force_login(admin_user)
         response = client.post(f'/admin/billing/auditlog/{log.pk}/delete/', {'post': 'yes'})
@@ -49,7 +49,7 @@ class TestAuditLogAdminPermissions:
         Django's has_change_permission=False still renders the change view as a
         read-only detail page rather than returning 403. Posting changes is blocked.
         """
-        from tests.factories import AuditLogFactory
+        from apps.billing.tests.factories import AuditLogFactory
         log = AuditLogFactory()
         client.force_login(admin_user)
         # GET shows the record (read-only view)

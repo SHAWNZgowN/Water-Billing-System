@@ -1,0 +1,131 @@
+from datetime import date
+from unittest.mock import MagicMock
+
+import pytest
+from django.contrib.auth.models import AnonymousUser, Group
+
+from apps.billing.filters import ActiveStatusFilter
+from apps.billing.models import AccountClassification
+from apps.billing.permissions import IsAdministrator
+from apps.billing.serializers import (
+    AccountClassificationSerializer,
+    CustomerSerializer,
+    MeterSerializer,
+    WaterAccountSerializer,
+)
+from apps.billing.tests.factories import (
+    AccountClassificationFactory,
+    CustomerFactory,
+    MeterFactory,
+    WaterAccountFactory,
+)
+
+
+@pytest.mark.django_db
+class TestIsAdministratorPermission:
+    def test_anonymous_denied(self):
+        permission = IsAdministrator()
+        request = MagicMock(user=AnonymousUser())
+        assert permission.has_permission(request, None) is False
+
+    def test_regular_staff_denied(self, staff_user):
+        permission = IsAdministrator()
+        request = MagicMock(user=staff_user)
+        assert permission.has_permission(request, None) is False
+
+    def test_admin_group_allowed(self, staff_user):
+        group, _ = Group.objects.get_or_create(name='Administrator')
+        staff_user.groups.add(group)
+        permission = IsAdministrator()
+        request = MagicMock(user=staff_user)
+        assert permission.has_permission(request, None) is True
+
+    def test_superuser_allowed(self, admin_user):
+        permission = IsAdministrator()
+        request = MagicMock(user=admin_user)
+        assert permission.has_permission(request, None) is True
+
+
+@pytest.mark.django_db
+class TestActiveStatusFilter:
+    def test_filter_lookups(self):
+        filt = ActiveStatusFilter(
+            None,
+            {},
+            AccountClassification,
+            MagicMock(),
+        )
+        lookups = filt.lookups(None, None)
+        assert ('1', 'Active') in lookups
+        assert ('0', 'Inactive') in lookups
+
+    def test_filter_queryset_active(self):
+        active = AccountClassificationFactory(is_active=True)
+        inactive = AccountClassificationFactory(is_active=False)
+
+        filt = ActiveStatusFilter(
+            None,
+            {'is_active': '1'},
+            AccountClassification,
+            MagicMock(),
+        )
+        qs = filt.queryset(None, AccountClassification.objects.all())
+        assert active in qs
+        assert inactive not in qs
+
+    def test_filter_queryset_inactive(self):
+        active = AccountClassificationFactory(is_active=True)
+        inactive = AccountClassificationFactory(is_active=False)
+
+        filt = ActiveStatusFilter(
+            None,
+            {'is_active': '0'},
+            AccountClassification,
+            MagicMock(),
+        )
+        qs = filt.queryset(None, AccountClassification.objects.all())
+        assert inactive in qs
+        assert active not in qs
+
+    def test_filter_queryset_all(self):
+        active = AccountClassificationFactory(is_active=True)
+        inactive = AccountClassificationFactory(is_active=False)
+
+        filt = ActiveStatusFilter(
+            None,
+            {},
+            AccountClassification,
+            MagicMock(),
+        )
+        qs = filt.queryset(None, AccountClassification.objects.all())
+        assert active in qs
+        assert inactive in qs
+
+
+@pytest.mark.django_db
+class TestSerializers:
+    def test_account_classification_serializer(self):
+        ac = AccountClassificationFactory(name='Residential')
+        data = AccountClassificationSerializer(ac).data
+        assert data['name'] == 'Residential'
+        assert data['is_active'] is True
+
+    def test_customer_serializer(self):
+        customer = CustomerFactory(first_name='Juan', last_name='Dela Cruz')
+        data = CustomerSerializer(customer).data
+        assert data['first_name'] == 'Juan'
+        assert data['full_name'] == 'Juan Dela Cruz'
+        assert data['organization_name'] == ''
+
+    def test_water_account_serializer(self):
+        account = WaterAccountFactory(account_number='ACC-999')
+        data = WaterAccountSerializer(account).data
+        assert data['account_number'] == 'ACC-999'
+        assert data['customer_name'] == account.customer.full_name
+        assert data['classification_name'] == account.classification.name
+
+    def test_meter_serializer(self):
+        meter = MeterFactory(serial_number='SN-777', installation_date=date(2026, 1, 1))
+        data = MeterSerializer(meter).data
+        assert data['serial_number'] == 'SN-777'
+        assert data['account_number'] == meter.account.account_number
