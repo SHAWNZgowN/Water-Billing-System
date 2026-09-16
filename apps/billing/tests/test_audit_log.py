@@ -1,7 +1,7 @@
 import pytest
 
-from billing.models import AuditLog
-from tests.factories import AuditLogFactory, UserFactory
+from apps.billing.models import AuditLog
+from apps.billing.tests.factories import AuditLogFactory, UserFactory
 
 
 class TestAuditLogCreation:
