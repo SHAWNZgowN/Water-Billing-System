@@ -6,8 +6,8 @@ from django.contrib.auth.models import User
 def staff_user(db):
     """Active staff user."""
     user = User.objects.create_user(
-        username='staffuser',
-        password='testpass123',
+        username="staffuser",
+        password="testpass123",
         is_staff=True,
         is_active=True,
     )
@@ -18,8 +18,8 @@ def staff_user(db):
 def admin_user(db):
     """Superuser for admin tests."""
     return User.objects.create_superuser(
-        username='admin',
-        password='adminpass123',
+        username="admin",
+        password="adminpass123",
     )
 
 
@@ -27,8 +27,8 @@ def admin_user(db):
 def inactive_user(db):
     """Inactive staff user."""
     return User.objects.create_user(
-        username='inactive',
-        password='testpass123',
+        username="inactive",
+        password="testpass123",
         is_staff=True,
         is_active=False,
     )
@@ -38,8 +38,8 @@ def inactive_user(db):
 def regular_user(db):
     """Non-staff user."""
     return User.objects.create_user(
-        username='regular',
-        password='testpass123',
+        username="regular",
+        password="testpass123",
         is_staff=False,
         is_active=True,
     )
@@ -48,6 +48,7 @@ def regular_user(db):
 @pytest.fixture
 def api_client():
     from rest_framework.test import APIClient
+
     return APIClient()
 
 

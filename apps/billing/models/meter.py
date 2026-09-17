@@ -18,9 +18,9 @@ class Meter(models.Model):
     account = models.ForeignKey(
         WaterAccount,
         on_delete=models.PROTECT,
-        related_name='meters',
+        related_name="meters",
     )
-    size = models.CharField(max_length=20, help_text='Pipe size, e.g. 1/2 inch')
+    size = models.CharField(max_length=20, help_text="Pipe size, e.g. 1/2 inch")
     installation_date = models.DateField()
     initial_reading = models.DecimalField(
         max_digits=10,
@@ -35,23 +35,23 @@ class Meter(models.Model):
     objects = MeterQuerySet.as_manager()
 
     class Meta:
-        db_table = 'meter'
-        ordering = ['serial_number']
-        verbose_name = 'Meter'
-        verbose_name_plural = 'Meters'
+        db_table = "meter"
+        ordering = ["serial_number"]
+        verbose_name = "Meter"
+        verbose_name_plural = "Meters"
         indexes = [
-            models.Index(fields=['account', 'is_active']),
+            models.Index(fields=["account", "is_active"]),
         ]
         constraints = [
             models.UniqueConstraint(
-                fields=['account'],
+                fields=["account"],
                 condition=models.Q(is_active=True),
-                name='unique_active_meter_per_account',
+                name="unique_active_meter_per_account",
             ),
         ]
 
     def __str__(self):
-        return f'Meter {self.serial_number} ({self.account})'
+        return f"Meter {self.serial_number} ({self.account})"
 
     @classmethod
     def validate_one_active_meter(cls, account, exclude_pk=None):
@@ -61,26 +61,24 @@ class Meter(models.Model):
             qs = qs.exclude(pk=exclude_pk)
         if qs.exists():
             raise ValidationError(
-                'This account already has an active meter. '
-                'Retire the existing meter before activating another.'
+                "This account already has an active meter. "
+                "Retire the existing meter before activating another."
             )
 
     def clean(self):
         # Installation date in the future
         if self.installation_date and self.installation_date > date.today():
             raise ValidationError(
-                {'installation_date': 'Installation date cannot be in the future.'}
+                {"installation_date": "Installation date cannot be in the future."}
             )
 
         # Negative initial reading
         if self.initial_reading is not None and self.initial_reading < 0:
-            raise ValidationError(
-                {'initial_reading': 'Initial reading cannot be negative.'}
-            )
+            raise ValidationError({"initial_reading": "Initial reading cannot be negative."})
 
         # Retired but still marked active
         if self.retired_at and self.is_active:
-            raise ValidationError('A retired meter cannot be active.')
+            raise ValidationError("A retired meter cannot be active.")
 
         # Inactive without a retirement date — gracefully set today
         if not self.is_active and not self.retired_at:
@@ -90,7 +88,7 @@ class Meter(models.Model):
         if self.installation_date and self.retired_at:
             if self.retired_at < self.installation_date:
                 raise ValidationError(
-                    {'retired_at': 'Retirement date cannot be before installation date.'}
+                    {"retired_at": "Retirement date cannot be before installation date."}
                 )
 
         # One active meter per account

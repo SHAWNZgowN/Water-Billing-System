@@ -1,0 +1,224 @@
+import re
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from .account import WaterAccount
+from .meter import Meter
+
+
+class MeterReadingQuerySet(models.QuerySet):
+    def pending(self):
+        return self.filter(status=MeterReading.Status.PENDING)
+
+    def approved(self):
+        return self.filter(status=MeterReading.Status.APPROVED)
+
+    def held(self):
+        return self.filter(status=MeterReading.Status.HELD)
+
+    def rejected(self):
+        return self.filter(status=MeterReading.Status.REJECTED)
+
+    def abnormal(self):
+        return self.filter(is_abnormal=True)
+
+    def for_period(self, period):
+        return self.filter(billing_period=period)
+
+    def for_batch(self, batch):
+        return self.filter(batch=batch)
+
+
+class MeterReading(models.Model):
+    """An observed water meter index record for an account and billing period."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        HELD = "held", "Held"
+        REJECTED = "rejected", "Rejected"
+
+    account = models.ForeignKey(
+        WaterAccount,
+        on_delete=models.PROTECT,
+        related_name="readings",
+    )
+    meter = models.ForeignKey(
+        Meter,
+        on_delete=models.PROTECT,
+        related_name="readings",
+    )
+    billing_period = models.CharField(
+        max_length=7,
+        help_text="Billing period in YYYY-MM format.",
+    )
+    reading_date = models.DateField()
+    current_reading = models.DecimalField(
+        max_digits=10,
+        decimal_places=3,
+        help_text="Current meter index value.",
+    )
+    previous_reading = models.DecimalField(
+        max_digits=10,
+        decimal_places=3,
+        help_text="Snapshot of previous approved reading or initial meter reading.",
+    )
+    consumption = models.DecimalField(
+        max_digits=10,
+        decimal_places=3,
+        help_text="Calculated usage: current_reading - previous_reading.",
+    )
+    remarks = models.TextField(blank=True, default="")
+    submitting_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="submitted_readings",
+        help_text="User who submitted or imported this reading.",
+    )
+    batch = models.ForeignKey(
+        "billing.ReadingImportBatch",
+        on_delete=models.PROTECT,
+        related_name="readings",
+        null=True,
+        blank=True,
+        help_text="Source import batch if created from CSV import.",
+    )
+    is_abnormal = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text="Flagged if consumption exceeds configurable threshold.",
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="reviewed_readings",
+        null=True,
+        blank=True,
+        help_text="Supervisor who dispositioned the reading.",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(
+        blank=True,
+        default="",
+        help_text="Reason for rejection or hold notes.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = MeterReadingQuerySet.as_manager()
+
+    class Meta:
+        db_table = "meter_reading"
+        ordering = ["-reading_date", "account"]
+        verbose_name = "Meter Reading"
+        verbose_name_plural = "Meter Readings"
+        indexes = [
+            models.Index(fields=["billing_period"]),
+            models.Index(fields=["status"]),
+            models.Index(fields=["is_abnormal"]),
+            models.Index(fields=["account", "billing_period"]),
+            models.Index(fields=["batch"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "billing_period"],
+                name="unique_reading_per_account_period",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(current_reading__gte=0),
+                name="meter_reading_current_non_negative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(consumption__gte=0),
+                name="meter_reading_consumption_non_negative",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.account.account_number} ({self.billing_period}): "
+            f"{self.current_reading} m³ [{self.status}]"
+        )
+
+    @property
+    def is_billable(self) -> bool:
+        """Only Approved readings can become billable."""
+        return self.status == self.Status.APPROVED
+
+    def clean(self):
+        super().clean()
+
+        # Validate billing_period format YYYY-MM
+        if self.billing_period and not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", self.billing_period):
+            raise ValidationError({"billing_period": "Billing period must be in YYYY-MM format."})
+
+        # Validate current reading non-negative
+        if self.current_reading is not None and self.current_reading < 0:
+            raise ValidationError({"current_reading": "Current reading cannot be negative."})
+
+        # Validate consumption non-negative
+        if self.consumption is not None and self.consumption < 0:
+            raise ValidationError({"consumption": "Consumption cannot be negative."})
+
+        # Validate meter belongs to account
+        if self.meter_id and self.account_id:
+            if self.meter.account_id != self.account_id:
+                raise ValidationError({"meter": "Meter does not belong to the specified account."})
+
+        # Rejection requires a reason
+        if self.status == self.Status.REJECTED:
+            if not self.rejection_reason or not self.rejection_reason.strip():
+                raise ValidationError(
+                    {"rejection_reason": "A reason is required when rejecting a reading."}
+                )
+
+        # If existing record, protect immutable imported fields and state machine
+        if self.pk:
+            orig = (
+                MeterReading.objects.filter(pk=self.pk)
+                .values(
+                    "account_id",
+                    "meter_id",
+                    "billing_period",
+                    "reading_date",
+                    "current_reading",
+                    "previous_reading",
+                    "consumption",
+                    "submitting_user_id",
+                    "batch_id",
+                    "status",
+                )
+                .first()
+            )
+            if orig:
+                # Disallow modifying original imported values
+                if (
+                    self.account_id != orig["account_id"]
+                    or self.meter_id != orig["meter_id"]
+                    or self.billing_period != orig["billing_period"]
+                    or self.reading_date != orig["reading_date"]
+                    or self.current_reading != orig["current_reading"]
+                    or self.previous_reading != orig["previous_reading"]
+                    or self.consumption != orig["consumption"]
+                    or self.submitting_user_id != orig["submitting_user_id"]
+                    or self.batch_id != orig["batch_id"]
+                ):
+                    raise ValidationError("Original imported reading values cannot be modified.")
+
+                # Disallow state transitions from terminal states
+                if orig["status"] == self.Status.REJECTED and self.status != self.Status.REJECTED:
+                    raise ValidationError("Rejected readings cannot transition to another status.")
+                if orig["status"] == self.Status.APPROVED and self.status != self.Status.APPROVED:
+                    raise ValidationError("Approved readings cannot transition to another status.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)

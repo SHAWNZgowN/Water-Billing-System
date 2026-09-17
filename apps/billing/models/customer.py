@@ -14,7 +14,7 @@ class Customer(models.Model):
     organization_name = models.CharField(
         max_length=200,
         blank=True,
-        help_text='Organization, business, or entity name if applicable.',
+        help_text="Organization, business, or entity name if applicable.",
     )
     middle_name = models.CharField(max_length=100, blank=True)
     phone = models.CharField(max_length=20, blank=True)
@@ -27,26 +27,24 @@ class Customer(models.Model):
     objects = CustomerQuerySet.as_manager()
 
     class Meta:
-        db_table = 'customer'
-        ordering = ['last_name', 'first_name']
-        verbose_name = 'Customer'
-        verbose_name_plural = 'Customers'
+        db_table = "customer"
+        ordering = ["last_name", "first_name"]
+        verbose_name = "Customer"
+        verbose_name_plural = "Customers"
         indexes = [
-            models.Index(fields=['last_name', 'first_name']),
-            models.Index(fields=['organization_name']),
+            models.Index(fields=["last_name", "first_name"]),
+            models.Index(fields=["organization_name"]),
         ]
 
     def clean(self):
         if not self.last_name and not self.organization_name:
-            raise ValidationError(
-                'Customer must have either a last name or an organization name.'
-            )
+            raise ValidationError("Customer must have either a last name or an organization name.")
 
     @property
     def full_name(self):
-        person_name = f'{self.first_name} {self.last_name}'.strip()
+        person_name = f"{self.first_name} {self.last_name}".strip()
         if self.organization_name and person_name:
-            return f'{self.organization_name} ({person_name})'
+            return f"{self.organization_name} ({person_name})"
         if self.organization_name:
             return self.organization_name
         return person_name

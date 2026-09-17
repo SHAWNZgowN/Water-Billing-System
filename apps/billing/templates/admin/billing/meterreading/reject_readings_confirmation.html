@@ -1,0 +1,55 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static %}
+
+{% block content %}
+<div id="content-main" style="max-width: 700px; margin: 20px auto;">
+  <div class="card" style="padding: 24px; background: #fff; border: 1px solid #ddd; border-radius: 6px;">
+    <h2 style="color: #c82333;">Reject Meter Readings</h2>
+    <p>
+      You are about to reject <strong>{{ queryset.count }}</strong> selected meter reading(s).
+      Rejected readings cannot become billable, and original imported values remain preserved for audit history.
+    </p>
+
+    <div style="background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 4px; padding: 12px; margin-bottom: 20px; max-height: 200px; overflow-y: auto;">
+      <ul style="margin: 0; padding-left: 20px;">
+        {% for obj in queryset %}
+          <li>
+            <strong>{{ obj.account.account_number }}</strong> &mdash;
+            Period: {{ obj.billing_period }} |
+            Reading: {{ obj.current_reading }} m³ |
+            Status: {{ obj.get_status_display }}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <form method="post">
+      {% csrf_token %}
+      {% for obj in queryset %}
+        <input type="hidden" name="{{ action_checkbox_name }}" value="{{ obj.pk }}" />
+      {% endfor %}
+      <input type="hidden" name="action" value="reject_selected_readings" />
+      <input type="hidden" name="apply" value="yes" />
+
+      <div style="margin-bottom: 20px;">
+        <label for="id_reason" style="display: block; font-weight: bold; margin-bottom: 6px; color: #333;">
+          Rejection Reason *
+        </label>
+        {{ form.reason }}
+        <div style="color: #666; font-size: 0.9em; margin-top: 4px;">
+          {{ form.reason.help_text }}
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 12px;">
+        <button type="submit" class="button btn btn-danger" style="background: #dc3545; color: white; padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">
+          Confirm Rejection
+        </button>
+        <a href="{% url 'admin:billing_meterreading_changelist' %}" class="button btn btn-secondary" style="padding: 10px 18px; text-decoration: none; color: #333; background: #e0e0e0; border-radius: 4px;">
+          Cancel
+        </a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
