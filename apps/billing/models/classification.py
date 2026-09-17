@@ -16,12 +16,12 @@ class AccountClassification(models.Model):
     objects = AccountClassificationQuerySet.as_manager()
 
     class Meta:
-        db_table = 'account_classification'
-        ordering = ['name']
-        verbose_name = 'Account Classification'
-        verbose_name_plural = 'Account Classifications'
+        db_table = "account_classification"
+        ordering = ["name"]
+        verbose_name = "Account Classification"
+        verbose_name_plural = "Account Classifications"
         indexes = [
-            models.Index(fields=['is_active']),
+            models.Index(fields=["is_active"]),
         ]
 
     def __str__(self):

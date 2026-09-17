@@ -1,0 +1,53 @@
+{% extends "admin/change_form.html" %}
+{% load i18n admin_urls static %}
+
+{% block object-tools-items %}
+  {% if original and original.is_previewed %}
+    <li>
+      <form method="post" action="{% url 'admin:billing_readingimportbatch_confirm' original.pk %}" style="display: inline-block;" onsubmit="return confirm('Are you sure you want to confirm this import? This will create {{ original.valid_rows_count }} Pending Meter Readings.');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-success font-weight-bold" style="background: #28a745; color: white; padding: 6px 16px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; margin-right: 8px;">
+          ✓ Confirm Import ({{ original.valid_rows_count }} Valid Rows)
+        </button>
+      </form>
+    </li>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}
+
+{% block content %}
+  {% if original and original.is_previewed %}
+    <div style="background: #e8f4fd; border: 1px solid #b8daff; color: #004085; padding: 16px; border-radius: 6px; margin-bottom: 20px;">
+      <h3 style="margin-top: 0; color: #004085;">📋 Import Validation Preview</h3>
+      <p style="margin-bottom: 8px;">
+        <strong>Total Rows:</strong> {{ original.total_rows }} &nbsp;|&nbsp;
+        <strong style="color: #28a745;">Valid Rows:</strong> {{ original.valid_rows_count }} &nbsp;|&nbsp;
+        <strong style="color: #dc3545;">Error Rows:</strong> {{ original.error_rows_count }}
+      </p>
+      <p style="margin-bottom: 12px; font-size: 0.95em;">
+        Review row validation results in the table below. Invalid rows are marked with reasons and will not be imported.
+        Click <strong>Confirm Import</strong> to generate Pending Meter Readings for all valid rows.
+      </p>
+      {% if original.valid_rows_count > 0 %}
+        <form method="post" action="{% url 'admin:billing_readingimportbatch_confirm' original.pk %}" onsubmit="return confirm('Confirm import of {{ original.valid_rows_count }} valid meter readings?');">
+          {% csrf_token %}
+          <button type="submit" style="background: #28a745; color: white; border: none; padding: 10px 20px; font-size: 14px; font-weight: bold; border-radius: 4px; cursor: pointer;">
+            ✓ Confirm Import (Generate {{ original.valid_rows_count }} Meter Readings)
+          </button>
+        </form>
+      {% else %}
+        <div style="color: #721c24; background: #f8d7da; padding: 10px; border-radius: 4px;">
+          ⚠ No valid rows in this batch to import.
+        </div>
+      {% endif %}
+    </div>
+  {% elif original and original.is_confirmed %}
+    <div style="background: #d4edda; border: 1px solid #c3e6cb; color: #155724; padding: 14px; border-radius: 6px; margin-bottom: 20px;">
+      <strong>✓ Import Confirmed</strong> &mdash; {{ original.valid_rows_count }} meter readings were generated and are now in Pending review status.
+      <a href="{% url 'admin:billing_meterreading_changelist' %}?batch__id__exact={{ original.pk }}" style="color: #155724; font-weight: bold; text-decoration: underline; margin-left: 10px;">
+        View Generated Meter Readings &rarr;
+      </a>
+    </div>
+  {% endif %}
+  {{ block.super }}
+{% endblock %}

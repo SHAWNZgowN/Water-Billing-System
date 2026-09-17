@@ -34,7 +34,7 @@ class TestIsAdministratorPermission:
         assert permission.has_permission(request, None) is False
 
     def test_admin_group_allowed(self, staff_user):
-        group, _ = Group.objects.get_or_create(name='Administrator')
+        group, _ = Group.objects.get_or_create(name="Administrator")
         staff_user.groups.add(group)
         permission = IsAdministrator()
         request = MagicMock(user=staff_user)
@@ -56,8 +56,8 @@ class TestActiveStatusFilter:
             MagicMock(),
         )
         lookups = filt.lookups(None, None)
-        assert ('1', 'Active') in lookups
-        assert ('0', 'Inactive') in lookups
+        assert ("1", "Active") in lookups
+        assert ("0", "Inactive") in lookups
 
     def test_filter_queryset_active(self):
         active = AccountClassificationFactory(is_active=True)
@@ -65,7 +65,7 @@ class TestActiveStatusFilter:
 
         filt = ActiveStatusFilter(
             None,
-            {'is_active': '1'},
+            {"is_active": "1"},
             AccountClassification,
             MagicMock(),
         )
@@ -79,7 +79,7 @@ class TestActiveStatusFilter:
 
         filt = ActiveStatusFilter(
             None,
-            {'is_active': '0'},
+            {"is_active": "0"},
             AccountClassification,
             MagicMock(),
         )
@@ -105,27 +105,27 @@ class TestActiveStatusFilter:
 @pytest.mark.django_db
 class TestSerializers:
     def test_account_classification_serializer(self):
-        ac = AccountClassificationFactory(name='Residential')
+        ac = AccountClassificationFactory(name="Residential")
         data = AccountClassificationSerializer(ac).data
-        assert data['name'] == 'Residential'
-        assert data['is_active'] is True
+        assert data["name"] == "Residential"
+        assert data["is_active"] is True
 
     def test_customer_serializer(self):
-        customer = CustomerFactory(first_name='Juan', last_name='Dela Cruz')
+        customer = CustomerFactory(first_name="Juan", last_name="Dela Cruz")
         data = CustomerSerializer(customer).data
-        assert data['first_name'] == 'Juan'
-        assert data['full_name'] == 'Juan Dela Cruz'
-        assert data['organization_name'] == ''
+        assert data["first_name"] == "Juan"
+        assert data["full_name"] == "Juan Dela Cruz"
+        assert data["organization_name"] == ""
 
     def test_water_account_serializer(self):
-        account = WaterAccountFactory(account_number='ACC-999')
+        account = WaterAccountFactory(account_number="ACC-999")
         data = WaterAccountSerializer(account).data
-        assert data['account_number'] == 'ACC-999'
-        assert data['customer_name'] == account.customer.full_name
-        assert data['classification_name'] == account.classification.name
+        assert data["account_number"] == "ACC-999"
+        assert data["customer_name"] == account.customer.full_name
+        assert data["classification_name"] == account.classification.name
 
     def test_meter_serializer(self):
-        meter = MeterFactory(serial_number='SN-777', installation_date=date(2026, 1, 1))
+        meter = MeterFactory(serial_number="SN-777", installation_date=date(2026, 1, 1))
         data = MeterSerializer(meter).data
-        assert data['serial_number'] == 'SN-777'
-        assert data['account_number'] == meter.account.account_number
+        assert data["serial_number"] == "SN-777"
+        assert data["account_number"] == meter.account.account_number

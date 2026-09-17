@@ -1,0 +1,41 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url 'admin:billing_readingimportbatch_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; <a href="{% url 'admin:billing_readingimportbatch_change' batch.pk %}">{{ batch }}</a>
+  &rsaquo; {% translate 'Confirm Import' %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <h2>Confirm Reading Import Batch #{{ batch.pk }}</h2>
+  <div style="background: #fff; border: 1px solid #ddd; padding: 20px; border-radius: 4px; margin-bottom: 20px;">
+    <p>Are you sure you want to confirm this import batch?</p>
+    <ul>
+      <li><strong>Original File:</strong> {{ batch.original_filename }}</li>
+      <li><strong>Uploader:</strong> {{ batch.uploader.username }}</li>
+      <li><strong>Total Rows:</strong> {{ batch.total_rows }}</li>
+      <li><strong>Valid Rows to Import:</strong> <span style="color: #28a745; font-weight: bold;">{{ batch.valid_rows_count }}</span></li>
+      <li><strong>Invalid/Error Rows:</strong> <span style="color: #dc3545; font-weight: bold;">{{ batch.error_rows_count }}</span></li>
+    </ul>
+    <p>Confirming will generate <strong>{{ batch.valid_rows_count }}</strong> Pending Meter Readings for supervisor review.</p>
+
+    <form method="post">
+      {% csrf_token %}
+      <div class="submit-row" style="margin-top: 20px;">
+        <button type="submit" class="default" style="background: #28a745; color: white; padding: 10px 20px; border: none; border-radius: 4px; font-weight: bold; cursor: pointer;">
+          ✓ Yes, Confirm Import
+        </button>
+        <a href="{% url 'admin:billing_readingimportbatch_change' batch.pk %}" class="button cancel-link" style="padding: 10px 15px; margin-left: 10px;">
+          Cancel
+        </a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,6 +1,25 @@
 from rest_framework.permissions import BasePermission
 
-ADMIN_GROUP_NAME = 'Administrator'
+ADMIN_GROUP_NAME = "Administrator"
+SUPERVISOR_GROUP_NAME = "Supervisor"
+
+
+def is_supervisor_or_admin(user) -> bool:
+    """Check whether a user is a superuser or belongs to Administrator or Supervisor groups."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    return user.groups.filter(name__in=[ADMIN_GROUP_NAME, SUPERVISOR_GROUP_NAME]).exists()
+
+
+def is_admin(user) -> bool:
+    """Check whether a user is a superuser or belongs to Administrator group."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    return user.groups.filter(name=ADMIN_GROUP_NAME).exists()
 
 
 class AdminOnlyMixin:
@@ -11,9 +30,7 @@ class AdminOnlyMixin:
     """
 
     def _is_admin(self, request):
-        return request.user.is_superuser or request.user.groups.filter(
-            name=ADMIN_GROUP_NAME
-        ).exists()
+        return is_admin(request.user)
 
     def has_view_permission(self, request, obj=None):
         """Allow all staff to view/list/search — no model-level perm required."""
@@ -29,15 +46,38 @@ class AdminOnlyMixin:
         return False  # Never hard delete — deactivate/close instead
 
 
+class SupervisorOrAdminMixin:
+    """Allows Supervisors and Administrators to create and modify records in Django Admin.
+
+    All staff can view; only supervisors or administrators can add/change/action.
+    Hard delete is never permitted.
+    """
+
+    def _is_supervisor_or_admin(self, request):
+        return is_supervisor_or_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_staff
+
+    def has_add_permission(self, request):
+        return self._is_supervisor_or_admin(request)
+
+    def has_change_permission(self, request, obj=None):
+        return self._is_supervisor_or_admin(request)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 class IsAdministrator(BasePermission):
     """DRF permission: allows access only to superusers or members of the Administrator group."""
 
     def has_permission(self, request, view):
-        return bool(
-            request.user
-            and request.user.is_authenticated
-            and (
-                request.user.is_superuser
-                or request.user.groups.filter(name=ADMIN_GROUP_NAME).exists()
-            )
-        )
+        return is_admin(request.user)
+
+
+class IsSupervisorOrAdministrator(BasePermission):
+    """DRF permission: allows access to superusers, administrators, or supervisors."""
+
+    def has_permission(self, request, view):
+        return is_supervisor_or_admin(request.user)

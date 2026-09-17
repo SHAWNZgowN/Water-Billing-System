@@ -1,0 +1,217 @@
+import logging
+
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.shortcuts import get_object_or_404, redirect
+from django.template.response import TemplateResponse
+from django.urls import path
+
+from ..forms import ReadingImportUploadForm
+from ..models import ReadingImportBatch, ReadingImportRow
+from ..permissions import SupervisorOrAdminMixin
+from ..services import ReadingImportService
+
+logger = logging.getLogger(__name__)
+
+
+class ReadingImportRowInline(admin.TabularInline):
+    """Inline view of rows within a ReadingImportBatch."""
+
+    model = ReadingImportRow
+    extra = 0
+    can_delete = False
+    fields = (
+        "row_number",
+        "account_number",
+        "meter_serial_number",
+        "billing_period",
+        "reading_date",
+        "current_reading",
+        "consumption",
+        "is_abnormal",
+        "status",
+        "error_message",
+    )
+    readonly_fields = (
+        "row_number",
+        "account_number",
+        "meter_serial_number",
+        "billing_period",
+        "reading_date",
+        "current_reading",
+        "consumption",
+        "is_abnormal",
+        "status",
+        "error_message",
+    )
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ReadingImportBatch)
+class ReadingImportBatchAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
+    """Admin interface for managing and confirming CSV meter reading batches."""
+
+    list_display = (
+        "id",
+        "original_filename",
+        "uploader",
+        "uploaded_at",
+        "status",
+        "total_rows",
+        "valid_rows_count",
+        "error_rows_count",
+    )
+    list_filter = ("status", "uploaded_at")
+    search_fields = ("original_filename", "uploader__username", "notes")
+    readonly_fields = (
+        "original_filename",
+        "uploader",
+        "uploaded_at",
+        "status",
+        "total_rows",
+        "valid_rows_count",
+        "error_rows_count",
+        "file",
+        "notes",
+    )
+    ordering = ("-uploaded_at",)
+    date_hierarchy = "uploaded_at"
+    inlines = [ReadingImportRowInline]
+    actions = ["confirm_selected_batches"]
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "<path:object_id>/confirm/",
+                self.admin_site.admin_view(self.confirm_batch_view),
+                name="billing_readingimportbatch_confirm",
+            ),
+        ]
+        return custom_urls + urls
+
+    def add_view(self, request, form_url="", extra_context=None):
+        if not self._is_supervisor_or_admin(request):
+            raise PermissionDenied(
+                "Only supervisors or administrators can upload reading imports."
+            )
+
+        if request.method == "POST":
+            form = ReadingImportUploadForm(request.POST, request.FILES)
+            if form.is_valid():
+                uploaded_file = form.cleaned_data["file"]
+                notes = form.cleaned_data.get("notes", "")
+                try:
+                    batch = ReadingImportService.preview_import(
+                        file=uploaded_file,
+                        original_filename=uploaded_file.name,
+                        uploader=request.user,
+                        notes=notes,
+                    )
+                    self.message_user(
+                        request,
+                        f"CSV preview created for '{batch.original_filename}'. "
+                        f"{batch.valid_rows_count} valid rows, {batch.error_rows_count} errors.",
+                        messages.SUCCESS,
+                    )
+                    return redirect("admin:billing_readingimportbatch_change", batch.pk)
+                except (ValidationError, PermissionDenied) as exc:
+                    form.add_error(None, str(exc))
+                except Exception as exc:
+                    logger.exception("Unexpected error during CSV preview import")
+                    form.add_error(None, f"Unexpected error during import: {exc}")
+        else:
+            form = ReadingImportUploadForm()
+
+        context = {
+            **self.admin_site.each_context(request),
+            "form": form,
+            "title": "Upload Meter Reading CSV",
+            "opts": self.model._meta,
+            **(extra_context or {}),
+        }
+        return TemplateResponse(
+            request,
+            "admin/billing/readingimportbatch/upload_form.html",
+            context,
+        )
+
+    def confirm_batch_view(self, request, object_id):
+        if not self._is_supervisor_or_admin(request):
+            raise PermissionDenied("Only supervisors or administrators can confirm imports.")
+
+        batch = get_object_or_404(ReadingImportBatch, pk=object_id)
+        if request.method == "POST":
+            try:
+                readings = ReadingImportService.confirm_import(batch, request.user)
+                self.message_user(
+                    request,
+                    f"Successfully confirmed batch #{batch.pk}. "
+                    f"Created {len(readings)} pending meter readings.",
+                    messages.SUCCESS,
+                )
+            except (ValidationError, PermissionDenied) as exc:
+                self.message_user(
+                    request,
+                    f"Failed to confirm batch #{batch.pk}: {exc}",
+                    messages.ERROR,
+                )
+            except Exception as exc:
+                logger.exception("Unexpected error confirming batch #%s", batch.pk)
+                self.message_user(
+                    request,
+                    f"Failed to confirm batch #{batch.pk}: {exc}",
+                    messages.ERROR,
+                )
+            return redirect("admin:billing_readingimportbatch_change", batch.pk)
+
+        context = {
+            **self.admin_site.each_context(request),
+            "title": f"Confirm Import Batch #{batch.pk}",
+            "batch": batch,
+            "opts": self.model._meta,
+        }
+        return TemplateResponse(
+            request,
+            "admin/billing/readingimportbatch/confirm_batch.html",
+            context,
+        )
+
+    @admin.action(description="Confirm selected previewed batches")
+    def confirm_selected_batches(self, request, queryset):
+        if not self._is_supervisor_or_admin(request):
+            self.message_user(request, "Permission denied.", messages.ERROR)
+            return
+
+        confirmed_count = 0
+        for batch in queryset:
+            if batch.status == ReadingImportBatch.Status.PREVIEWED:
+                try:
+                    readings = ReadingImportService.confirm_import(batch, request.user)
+                    confirmed_count += len(readings)
+                    self.message_user(
+                        request,
+                        f"Confirmed batch #{batch.pk} ({len(readings)} readings created).",
+                        messages.SUCCESS,
+                    )
+                except (ValidationError, PermissionDenied) as exc:
+                    self.message_user(
+                        request,
+                        f"Batch #{batch.pk} confirmation error: {exc}",
+                        messages.ERROR,
+                    )
+                except Exception as exc:
+                    logger.exception("Unexpected error confirming batch #%s in action", batch.pk)
+                    self.message_user(
+                        request,
+                        f"Batch #{batch.pk} confirmation error: {exc}",
+                        messages.ERROR,
+                    )
+            else:
+                self.message_user(
+                    request,
+                    f"Batch #{batch.pk} is already {batch.status} and was skipped.",
+                    messages.WARNING,
+                )

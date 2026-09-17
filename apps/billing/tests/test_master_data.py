@@ -1,6 +1,7 @@
 """Tests for Issue #3 master-data models:
 AccountClassification, Customer, WaterAccount, Meter.
 """
+
 import datetime
 
 import pytest
@@ -23,6 +24,7 @@ from apps.billing.tests.factories import (
 # AccountClassification
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.django_db
 class TestAccountClassification:
     def test_create(self):
@@ -31,13 +33,13 @@ class TestAccountClassification:
         assert ac.is_active is True
 
     def test_str(self):
-        ac = AccountClassificationFactory(name='Residential')
-        assert str(ac) == 'Residential'
+        ac = AccountClassificationFactory(name="Residential")
+        assert str(ac) == "Residential"
 
     def test_name_unique(self):
-        AccountClassificationFactory(name='Commercial')
+        AccountClassificationFactory(name="Commercial")
         with pytest.raises(IntegrityError):
-            AccountClassificationFactory(name='Commercial')
+            AccountClassificationFactory(name="Commercial")
 
     def test_active_queryset(self):
         ac_active = AccountClassificationFactory(is_active=True)
@@ -47,46 +49,47 @@ class TestAccountClassification:
         assert ac_inactive not in qs
 
     def test_ordering_by_name(self):
-        AccountClassificationFactory(name='Zebra')
-        AccountClassificationFactory(name='Alpha')
-        names = list(AccountClassification.objects.values_list('name', flat=True))
+        AccountClassificationFactory(name="Zebra")
+        AccountClassificationFactory(name="Alpha")
+        names = list(AccountClassification.objects.values_list("name", flat=True))
         assert names == sorted(names)
 
     def test_db_table(self):
-        assert AccountClassification._meta.db_table == 'account_classification'
+        assert AccountClassification._meta.db_table == "account_classification"
 
 
 # ---------------------------------------------------------------------------
 # Customer
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.django_db
 class TestCustomer:
     def test_create(self):
-        c = CustomerFactory(first_name='Juan', last_name='dela Cruz')
+        c = CustomerFactory(first_name="Juan", last_name="dela Cruz")
         assert c.pk is not None
 
     def test_full_name(self):
-        c = CustomerFactory(first_name='Juan', last_name='dela Cruz')
-        assert c.full_name == 'Juan dela Cruz'
+        c = CustomerFactory(first_name="Juan", last_name="dela Cruz")
+        assert c.full_name == "Juan dela Cruz"
 
     def test_str(self):
-        c = CustomerFactory(first_name='Maria', last_name='Santos')
-        assert str(c) == 'Maria Santos'
+        c = CustomerFactory(first_name="Maria", last_name="Santos")
+        assert str(c) == "Maria Santos"
 
     def test_ordering(self):
-        CustomerFactory(first_name='Ana', last_name='Zuniga')
-        CustomerFactory(first_name='Ana', last_name='Aquino')
-        last_names = list(Customer.objects.values_list('last_name', flat=True))
+        CustomerFactory(first_name="Ana", last_name="Zuniga")
+        CustomerFactory(first_name="Ana", last_name="Aquino")
+        last_names = list(Customer.objects.values_list("last_name", flat=True))
         assert last_names == sorted(last_names)
 
     def test_optional_fields_blank(self):
-        c = CustomerFactory(middle_name='', phone='', email='', address='', notes='')
-        assert c.phone == ''
-        assert c.email == ''
+        c = CustomerFactory(middle_name="", phone="", email="", address="", notes="")
+        assert c.phone == ""
+        assert c.email == ""
 
     def test_db_table(self):
-        assert Customer._meta.db_table == 'customer'
+        assert Customer._meta.db_table == "customer"
 
     def test_auto_timestamps(self):
         c = CustomerFactory()
@@ -94,28 +97,29 @@ class TestCustomer:
         assert c.updated_at is not None
 
     def test_organization_name(self):
-        c = CustomerFactory(first_name='', last_name='', organization_name='Cortes Water District')
-        assert c.organization_name == 'Cortes Water District'
-        assert c.full_name == 'Cortes Water District'
-        assert str(c) == 'Cortes Water District'
+        c = CustomerFactory(first_name="", last_name="", organization_name="Cortes Water District")
+        assert c.organization_name == "Cortes Water District"
+        assert c.full_name == "Cortes Water District"
+        assert str(c) == "Cortes Water District"
 
     def test_organization_and_person_name(self):
         c = CustomerFactory(
-            first_name='Pedro',
-            last_name='Penduko',
-            organization_name='Penduko Enterprises',
+            first_name="Pedro",
+            last_name="Penduko",
+            organization_name="Penduko Enterprises",
         )
-        assert c.full_name == 'Penduko Enterprises (Pedro Penduko)'
+        assert c.full_name == "Penduko Enterprises (Pedro Penduko)"
 
     def test_clean_validation_missing_both_raises(self):
-        c = Customer(first_name='Juan', last_name='', organization_name='')
-        with pytest.raises(ValidationError, match='must have either a last name'):
+        c = Customer(first_name="Juan", last_name="", organization_name="")
+        with pytest.raises(ValidationError, match="must have either a last name"):
             c.clean()
 
 
 # ---------------------------------------------------------------------------
 # WaterAccount
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.django_db
 class TestWaterAccount:
@@ -125,14 +129,14 @@ class TestWaterAccount:
         assert wa.status == WaterAccount.Status.PENDING
 
     def test_str(self):
-        wa = WaterAccountFactory(account_number='ACC00001')
-        assert 'ACC00001' in str(wa)
+        wa = WaterAccountFactory(account_number="ACC00001")
+        assert "ACC00001" in str(wa)
         assert str(wa.customer) in str(wa)
 
     def test_account_number_unique(self):
-        WaterAccountFactory(account_number='DUP001')
+        WaterAccountFactory(account_number="DUP001")
         with pytest.raises(IntegrityError):
-            WaterAccountFactory(account_number='DUP001')
+            WaterAccountFactory(account_number="DUP001")
 
     def test_is_open_active(self):
         wa = WaterAccountFactory(status=WaterAccount.Status.ACTIVE)
@@ -163,21 +167,22 @@ class TestWaterAccount:
         """Deleting a customer with accounts must be blocked."""
         wa = WaterAccountFactory()
         from django.db.models import ProtectedError
+
         with pytest.raises((ProtectedError, IntegrityError)):
             wa.customer.delete()
 
     def test_db_table(self):
-        assert WaterAccount._meta.db_table == 'water_account'
+        assert WaterAccount._meta.db_table == "water_account"
 
     def test_default_status_pending(self):
         customer = CustomerFactory()
         classification = AccountClassificationFactory()
         wa = WaterAccount(
-            account_number='NEW001',
+            account_number="NEW001",
             customer=customer,
             classification=classification,
-            address='Street',
-            barangay='Brgy',
+            address="Street",
+            barangay="Brgy",
         )
         assert wa.status == WaterAccount.Status.PENDING
 
@@ -185,6 +190,7 @@ class TestWaterAccount:
 # ---------------------------------------------------------------------------
 # Meter
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.django_db
 class TestMeter:
@@ -194,13 +200,13 @@ class TestMeter:
         assert m.is_active is True
 
     def test_str(self):
-        m = MeterFactory(serial_number='MTR-001')
-        assert 'Meter MTR-001' in str(m)
+        m = MeterFactory(serial_number="MTR-001")
+        assert "Meter MTR-001" in str(m)
 
     def test_serial_number_unique(self):
-        MeterFactory(serial_number='UNIQ-001')
+        MeterFactory(serial_number="UNIQ-001")
         with pytest.raises(ValidationError):
-            MeterFactory(serial_number='UNIQ-001')
+            MeterFactory(serial_number="UNIQ-001")
 
     def test_active_queryset(self):
         active = MeterFactory()
@@ -211,40 +217,40 @@ class TestMeter:
         assert qs.filter(pk=inactive.pk).exists() is False
 
     def test_db_table(self):
-        assert Meter._meta.db_table == 'meter'
+        assert Meter._meta.db_table == "meter"
 
     def test_negative_initial_reading_raises(self):
         account = WaterAccountFactory()
         m = Meter(
-            serial_number='NEG-001',
+            serial_number="NEG-001",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=-1,
         )
-        with pytest.raises(ValidationError, match='cannot be negative'):
+        with pytest.raises(ValidationError, match="cannot be negative"):
             m.full_clean()
 
     def test_retired_with_is_active_raises(self):
         account = WaterAccountFactory()
         m = Meter(
-            serial_number='RET-001',
+            serial_number="RET-001",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=0,
             is_active=True,
             retired_at=datetime.date.today(),
         )
-        with pytest.raises(ValidationError, match='retired meter cannot be active'):
+        with pytest.raises(ValidationError, match="retired meter cannot be active"):
             m.full_clean()
 
     def test_inactive_sets_retired_at_if_blank(self):
         account = WaterAccountFactory()
         m = Meter(
-            serial_number='INAC-001',
+            serial_number="INAC-001",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=0,
             is_active=False,
@@ -258,38 +264,38 @@ class TestMeter:
         install = datetime.date(2020, 1, 1)
         retire = datetime.date(2019, 12, 31)
         m = Meter(
-            serial_number='EARLRET-001',
+            serial_number="EARLRET-001",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=install,
             initial_reading=0,
             is_active=False,
             retired_at=retire,
         )
-        with pytest.raises(ValidationError, match='Retirement date cannot be before'):
+        with pytest.raises(ValidationError, match="Retirement date cannot be before"):
             m.full_clean()
 
     def test_one_active_meter_per_account(self):
         """A second active meter on the same account is rejected."""
         first = MeterFactory()
         second = Meter(
-            serial_number='SECOND-001',
+            serial_number="SECOND-001",
             account=first.account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=0,
             is_active=True,
         )
-        with pytest.raises(ValidationError, match='already has an active meter'):
+        with pytest.raises(ValidationError, match="already has an active meter"):
             second.full_clean()
 
     def test_save_calls_full_clean(self):
         """save() must enforce validation (negative reading)."""
         account = WaterAccountFactory()
         m = Meter(
-            serial_number='SAVE-001',
+            serial_number="SAVE-001",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=-5,
         )
@@ -300,13 +306,11 @@ class TestMeter:
         """Replacing an active meter with a new one is allowed."""
         first = MeterFactory()
         # Retire the first meter via direct update (bypassing save)
-        Meter.objects.filter(pk=first.pk).update(
-            is_active=False, retired_at=datetime.date.today()
-        )
+        Meter.objects.filter(pk=first.pk).update(is_active=False, retired_at=datetime.date.today())
         second = Meter(
-            serial_number='REPLACE-001',
+            serial_number="REPLACE-001",
             account=first.account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=0,
             is_active=True,
@@ -318,39 +322,39 @@ class TestMeter:
     def test_existing_active_meter_update_allowed(self):
         """Saving an existing active meter passes validation because exclude_pk excludes itself."""
         meter = MeterFactory(is_active=True)
-        meter.size = '3/4 inch'
+        meter.size = "3/4 inch"
         meter.full_clean()
         meter.save()
         meter.refresh_from_db()
-        assert meter.size == '3/4 inch'
+        assert meter.size == "3/4 inch"
 
     def test_validate_one_active_meter_with_exclude_pk(self):
         meter = MeterFactory(is_active=True)
         Meter.validate_one_active_meter(meter.account, exclude_pk=meter.pk)
-        with pytest.raises(ValidationError, match='already has an active meter'):
+        with pytest.raises(ValidationError, match="already has an active meter"):
             Meter.validate_one_active_meter(meter.account, exclude_pk=99999)
 
     def test_future_installation_date_raises(self):
         account = WaterAccountFactory()
         future_date = datetime.date.today() + datetime.timedelta(days=1)
         m = Meter(
-            serial_number='FUT-001',
+            serial_number="FUT-001",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=future_date,
             initial_reading=0,
             is_active=True,
         )
-        with pytest.raises(ValidationError, match='cannot be in the future'):
+        with pytest.raises(ValidationError, match="cannot be in the future"):
             m.full_clean()
 
     def test_db_unique_active_meter_constraint(self):
         first = MeterFactory(is_active=True)
         # bulk_create bypasses full_clean() to verify the database-level constraint
         second = Meter(
-            serial_number='DB-SEC-001',
+            serial_number="DB-SEC-001",
             account=first.account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date(2023, 1, 1),
             initial_reading=0,
             is_active=True,
@@ -363,6 +367,7 @@ class TestMeter:
 # AC #1 — Customer is NOT a Django User
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.django_db
 class TestCustomerNotDjangoUser:
     """AC #1: Customer stores responsible-person info, separate from Django User."""
@@ -370,7 +375,7 @@ class TestCustomerNotDjangoUser:
     def test_customer_has_no_user_fk(self):
         """Customer must not have a ForeignKey field named 'user'."""
         field_names = [f.name for f in Customer._meta.get_fields()]
-        assert 'user' not in field_names, (
+        assert "user" not in field_names, (
             "Customer must not have a 'user' FK field — it is separate from auth.User."
         )
 
@@ -382,9 +387,7 @@ class TestCustomerNotDjangoUser:
 
     def test_customer_is_not_django_user_subclass(self):
         """Customer must not extend Django's concrete User model."""
-        assert not issubclass(Customer, User), (
-            "Customer must not subclass Django's User."
-        )
+        assert not issubclass(Customer, User), "Customer must not subclass Django's User."
 
     def test_customer_and_user_are_independent_records(self):
         """Creating a Customer does NOT create a corresponding User record."""
@@ -399,6 +402,7 @@ class TestCustomerNotDjangoUser:
 # AC #5 — Multiple historical meters remain attached to one account
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.django_db
 class TestMeterHistoryPreservation:
     """AC #5: Retired meters stay linked to the account alongside the new active meter."""
@@ -409,15 +413,13 @@ class TestMeterHistoryPreservation:
         account = first.account
 
         # Retire first meter by bypassing save() to avoid full_clean side-effects
-        Meter.objects.filter(pk=first.pk).update(
-            is_active=False, retired_at=datetime.date.today()
-        )
+        Meter.objects.filter(pk=first.pk).update(is_active=False, retired_at=datetime.date.today())
 
         # Install a second active meter on the same account
         second = Meter(
-            serial_number='HIST-SECOND-001',
+            serial_number="HIST-SECOND-001",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=0,
             is_active=True,
@@ -433,13 +435,11 @@ class TestMeterHistoryPreservation:
         """account.meters.active() returns only the live meter; history is in all()."""
         first = MeterFactory()
         account = first.account
-        Meter.objects.filter(pk=first.pk).update(
-            is_active=False, retired_at=datetime.date.today()
-        )
+        Meter.objects.filter(pk=first.pk).update(is_active=False, retired_at=datetime.date.today())
         second = Meter(
-            serial_number='HIST-ACTIVE-001',
+            serial_number="HIST-ACTIVE-001",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=0,
             is_active=True,
@@ -454,13 +454,11 @@ class TestMeterHistoryPreservation:
         """Three successive meters (two retired, one active) all remain in account.meters."""
         first = MeterFactory()
         account = first.account
-        Meter.objects.filter(pk=first.pk).update(
-            is_active=False, retired_at=datetime.date.today()
-        )
+        Meter.objects.filter(pk=first.pk).update(is_active=False, retired_at=datetime.date.today())
         second = Meter(
-            serial_number='MULTI-002',
+            serial_number="MULTI-002",
             account=account,
-            size='1/2 inch',
+            size="1/2 inch",
             installation_date=datetime.date.today(),
             initial_reading=0,
             is_active=True,
@@ -470,9 +468,9 @@ class TestMeterHistoryPreservation:
             is_active=False, retired_at=datetime.date.today()
         )
         third = Meter(
-            serial_number='MULTI-003',
+            serial_number="MULTI-003",
             account=account,
-            size='3/4 inch',
+            size="3/4 inch",
             installation_date=datetime.date.today(),
             initial_reading=0,
             is_active=True,
@@ -486,6 +484,7 @@ class TestMeterHistoryPreservation:
 # AC #7 — DB-level uniqueness (IntegrityError via bulk_create)
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.django_db
 class TestDbLevelUniqueness:
     """AC #7: Duplicate identifiers are rejected at the database layer too."""
@@ -494,18 +493,20 @@ class TestDbLevelUniqueness:
         """bulk_create bypasses model validation; the DB unique constraint must still fire."""
         customer = CustomerFactory()
         classification = AccountClassificationFactory()
-        WaterAccountFactory(account_number='DB-UNIQ-001')
+        WaterAccountFactory(account_number="DB-UNIQ-001")
         with pytest.raises(IntegrityError):
-            WaterAccount.objects.bulk_create([
-                WaterAccount(
-                    account_number='DB-UNIQ-001',
-                    customer=customer,
-                    classification=classification,
-                    address='Some Street',
-                    barangay='Brgy Test',
-                    status=WaterAccount.Status.ACTIVE,
-                )
-            ])
+            WaterAccount.objects.bulk_create(
+                [
+                    WaterAccount(
+                        account_number="DB-UNIQ-001",
+                        customer=customer,
+                        classification=classification,
+                        address="Some Street",
+                        barangay="Brgy Test",
+                        status=WaterAccount.Status.ACTIVE,
+                    )
+                ]
+            )
 
     def test_duplicate_serial_number_integrity_error(self):
         """Inserting a meter with a duplicate serial_number via bulk_create raises
@@ -515,31 +516,34 @@ class TestDbLevelUniqueness:
         # We need to create a second account to avoid the one-active-meter constraint from save(),
         # but bulk_create skips that anyway — we just need distinct accounts for clarity.
         account2 = WaterAccountFactory()
-        MeterFactory(serial_number='DB-SN-001', account=account)
+        MeterFactory(serial_number="DB-SN-001", account=account)
         with pytest.raises(IntegrityError):
-            Meter.objects.bulk_create([
-                Meter(
-                    serial_number='DB-SN-001',
-                    account=account2,
-                    size='1/2 inch',
-                    installation_date=datetime.date.today(),
-                    initial_reading=0,
-                    is_active=True,
-                )
-            ])
+            Meter.objects.bulk_create(
+                [
+                    Meter(
+                        serial_number="DB-SN-001",
+                        account=account2,
+                        size="1/2 inch",
+                        installation_date=datetime.date.today(),
+                        initial_reading=0,
+                        is_active=True,
+                    )
+                ]
+            )
 
     def test_duplicate_classification_name_integrity_error(self):
         """AccountClassification.name has a unique constraint enforced at DB level."""
-        AccountClassificationFactory(name='DB-CLASS-001')
+        AccountClassificationFactory(name="DB-CLASS-001")
         with pytest.raises(IntegrityError):
-            AccountClassification.objects.bulk_create([
-                AccountClassification(name='DB-CLASS-001', is_active=True)
-            ])
+            AccountClassification.objects.bulk_create(
+                [AccountClassification(name="DB-CLASS-001", is_active=True)]
+            )
 
 
 # ---------------------------------------------------------------------------
 # AC #8 — Deactivation pattern / has_delete_permission
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.django_db
 class TestAdminDeletePermission:
@@ -551,7 +555,7 @@ class TestAdminDeletePermission:
 
     def _make_superuser_request(self):
         factory = RequestFactory()
-        request = factory.get('/')
+        request = factory.get("/")
         request.user = UserFactory(is_superuser=True, is_staff=True, is_active=True)
         return request
 
@@ -560,28 +564,28 @@ class TestAdminDeletePermission:
         from apps.billing.admin import AuditLogAdmin
         from apps.billing.models import AuditLog
 
-        site = __import__('django.contrib.admin', fromlist=['site']).site
+        site = __import__("django.contrib.admin", fromlist=["site"]).site
         admin_instance = AuditLogAdmin(AuditLog, site)
         request = self._make_superuser_request()
         assert admin_instance.has_delete_permission(request) is False
 
     def test_customer_admin_blocks_delete(self):
         """AdminOnlyMixin must prevent hard-deleting Customer records even for superusers."""
-        site = __import__('django.contrib.admin', fromlist=['site']).site
+        site = __import__("django.contrib.admin", fromlist=["site"]).site
         admin_instance = CustomerAdmin(Customer, site)
         request = self._make_superuser_request()
         assert admin_instance.has_delete_permission(request) is False
 
     def test_water_account_admin_blocks_delete(self):
         """AdminOnlyMixin must prevent hard-deleting WaterAccount records."""
-        site = __import__('django.contrib.admin', fromlist=['site']).site
+        site = __import__("django.contrib.admin", fromlist=["site"]).site
         admin_instance = WaterAccountAdmin(WaterAccount, site)
         request = self._make_superuser_request()
         assert admin_instance.has_delete_permission(request) is False
 
     def test_meter_admin_blocks_delete(self):
         """AdminOnlyMixin must prevent hard-deleting Meter records."""
-        site = __import__('django.contrib.admin', fromlist=['site']).site
+        site = __import__("django.contrib.admin", fromlist=["site"]).site
         admin_instance = MeterAdmin(Meter, site)
         request = self._make_superuser_request()
         assert admin_instance.has_delete_permission(request) is False
@@ -591,46 +595,48 @@ class TestAdminDeletePermission:
 # AC #9 — Admin search_fields coverage
 # ---------------------------------------------------------------------------
 
+
 class TestAdminSearchFields:
     """AC #9: Admin search must cover account number, customer name, meter serial, address."""
 
     def test_water_account_admin_searches_account_number(self):
-        assert 'account_number' in WaterAccountAdmin.search_fields
+        assert "account_number" in WaterAccountAdmin.search_fields
 
     def test_water_account_admin_searches_customer_first_name(self):
-        assert any('first_name' in sf for sf in WaterAccountAdmin.search_fields)
+        assert any("first_name" in sf for sf in WaterAccountAdmin.search_fields)
 
     def test_water_account_admin_searches_customer_last_name(self):
-        assert any('last_name' in sf for sf in WaterAccountAdmin.search_fields)
+        assert any("last_name" in sf for sf in WaterAccountAdmin.search_fields)
 
     def test_meter_admin_searches_serial_number(self):
-        assert 'serial_number' in MeterAdmin.search_fields
+        assert "serial_number" in MeterAdmin.search_fields
 
     def test_meter_admin_searches_account_number(self):
-        assert any('account_number' in sf for sf in MeterAdmin.search_fields)
+        assert any("account_number" in sf for sf in MeterAdmin.search_fields)
 
     def test_customer_admin_searches_first_name(self):
-        assert 'first_name' in CustomerAdmin.search_fields
+        assert "first_name" in CustomerAdmin.search_fields
 
     def test_customer_admin_searches_last_name(self):
-        assert 'last_name' in CustomerAdmin.search_fields
+        assert "last_name" in CustomerAdmin.search_fields
 
     def test_water_account_admin_searches_address(self):
-        assert 'address' in WaterAccountAdmin.search_fields
+        assert "address" in WaterAccountAdmin.search_fields
 
     def test_water_account_admin_searches_meter_serial_number(self):
-        assert 'meters__serial_number' in WaterAccountAdmin.search_fields
+        assert "meters__serial_number" in WaterAccountAdmin.search_fields
 
     def test_customer_admin_searches_organization_name(self):
-        assert 'organization_name' in CustomerAdmin.search_fields
+        assert "organization_name" in CustomerAdmin.search_fields
 
     def test_water_account_admin_searches_customer_organization_name(self):
-        assert any('organization_name' in sf for sf in WaterAccountAdmin.search_fields)
+        assert any("organization_name" in sf for sf in WaterAccountAdmin.search_fields)
 
 
 # ---------------------------------------------------------------------------
 # AC #10 — Non-admin roles cannot alter master-data via admin
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.django_db
 class TestRoleBasedAdminPermissions:
@@ -640,7 +646,7 @@ class TestRoleBasedAdminPermissions:
         """A regular (non-staff) user is redirected away from the admin changelist."""
         user = UserFactory(is_staff=False, is_active=True)
         client.force_login(user)
-        response = client.get('/admin/billing/customer/')
+        response = client.get("/admin/billing/customer/")
         # Non-staff get 302 redirect to login
         assert response.status_code == 302
 
@@ -648,24 +654,24 @@ class TestRoleBasedAdminPermissions:
         """Non-staff user cannot reach the WaterAccount changelist."""
         user = UserFactory(is_staff=False, is_active=True)
         client.force_login(user)
-        response = client.get('/admin/billing/wateraccount/')
+        response = client.get("/admin/billing/wateraccount/")
         assert response.status_code == 302
 
     def test_non_staff_user_cannot_access_meter_admin(self, client):
         """Non-staff user cannot reach the Meter changelist."""
         user = UserFactory(is_staff=False, is_active=True)
         client.force_login(user)
-        response = client.get('/admin/billing/meter/')
+        response = client.get("/admin/billing/meter/")
         assert response.status_code == 302
 
     def test_superuser_can_access_customer_admin(self, client, admin_user):
         """Superuser (Administrator role equivalent) can access customer admin."""
         client.force_login(admin_user)
-        response = client.get('/admin/billing/customer/')
+        response = client.get("/admin/billing/customer/")
         assert response.status_code == 200
 
     def test_superuser_can_access_water_account_admin(self, client, admin_user):
         """Superuser (Administrator role equivalent) can access water account admin."""
         client.force_login(admin_user)
-        response = client.get('/admin/billing/wateraccount/')
+        response = client.get("/admin/billing/wateraccount/")
         assert response.status_code == 200
