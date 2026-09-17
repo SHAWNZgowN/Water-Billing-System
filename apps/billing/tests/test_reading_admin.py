@@ -133,6 +133,25 @@ class TestReadingImportBatchAdmin:
         assert batch.status == ReadingImportBatch.Status.CONFIRMED
         assert MeterReading.objects.filter(batch=batch).count() == 1
 
+    def test_confirm_batch_view_get_renders_confirmation(self, supervisor_client):
+        client, supervisor = supervisor_client
+        account = WaterAccountFactory(account_number="ACC-CONFIRM-GET", status="active")
+        meter = MeterFactory(account=account, serial_number="MTR-CONFIRM-GET", is_active=True)
+
+        csv_bytes = (
+            "account_number,meter_serial_number,billing_period,reading_date,current_reading\n"
+            f"{account.account_number},{meter.serial_number},2026-01,2026-01-15,30.000\n"
+        ).encode("utf-8")
+        batch = ReadingImportService.preview_import(
+            io.BytesIO(csv_bytes), "batch_confirm_get.csv", supervisor
+        )
+
+        confirm_url = reverse("admin:billing_readingimportbatch_confirm", args=[batch.pk])
+        response = client.get(confirm_url)
+        assert response.status_code == 200
+        assert f"Confirm Reading Import Batch #{batch.pk}".encode("utf-8") in response.content
+        assert b"Yes, Confirm Import" in response.content
+
     def test_confirm_selected_batches_action(self, rf):
         supervisor = SupervisorUserFactory()
         account = WaterAccountFactory(account_number="ACC-ACTION-1", status="active")
