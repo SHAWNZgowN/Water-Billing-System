@@ -1,0 +1,140 @@
+import logging
+
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import HttpResponseRedirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
+from django.utils.html import format_html
+
+from ..forms import GenerateBillsForm
+from ..models import Bill
+from ..permissions import BillingClerkOrAdminMixin
+from ..services import BillingService
+
+logger = logging.getLogger(__name__)
+
+
+@admin.register(Bill)
+class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
+    """Admin interface for managing and reviewing generated utility bills."""
+
+    list_display = (
+        "bill_number",
+        "account",
+        "billing_period",
+        "consumption_display",
+        "amount_display",
+        "payment_status",
+        "issue_date",
+        "statement_link",
+    )
+    list_filter = ("billing_period", "payment_status", "tariff")
+    search_fields = (
+        "bill_number",
+        "account__account_number",
+        "account__customer__first_name",
+        "account__customer__last_name",
+        "account__customer__organization_name",
+    )
+    list_select_related = (
+        "account",
+        "account__customer",
+        "tariff",
+        "reading",
+        "issuing_user",
+    )
+    readonly_fields = (
+        "bill_number",
+        "account",
+        "reading",
+        "tariff",
+        "billing_period",
+        "current_reading",
+        "previous_reading",
+        "consumption",
+        "amount",
+        "tariff_snapshot",
+        "issuing_user",
+        "issue_date",
+        "created_at",
+        "updated_at",
+        "statement_link",
+    )
+    ordering = ("-billing_period", "account__account_number")
+    date_hierarchy = "created_at"
+
+    @admin.display(description="Consumption")
+    def consumption_display(self, obj):
+        return f"{obj.consumption} m³"
+
+    @admin.display(description="Amount Due")
+    def amount_display(self, obj):
+        return f"₱{obj.amount}"
+
+    @admin.display(description="Statement")
+    def statement_link(self, obj):
+        if not obj.pk:
+            return "-"
+        url = reverse("bill-statement", kwargs={"pk": obj.pk})
+        return format_html('<a href="{}" target="_blank" class="button">Print Statement</a>', url)
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "generate/",
+                self.admin_site.admin_view(self.generate_bills_view),
+                name="billing_bill_generate",
+            ),
+        ]
+        return custom_urls + urls
+
+    def generate_bills_view(self, request):
+        """Explicit admin action view to generate bills for a chosen monthly billing period."""
+        if not self._is_billing_clerk_or_admin(request):
+            raise PermissionDenied("Only billing clerks or administrators can generate bills.")
+
+        if request.method == "POST":
+            form = GenerateBillsForm(request.POST)
+            if form.is_valid():
+                period = form.cleaned_data["billing_period"]
+                try:
+                    res = BillingService.generate_bills_for_period(
+                        billing_period=period,
+                        user=request.user,
+                    )
+                    self.message_user(
+                        request,
+                        f"Generated {res.created_count} bill(s) for period {period}. "
+                        f"({res.skipped_count} account(s) skipped as already billed).",
+                        messages.SUCCESS,
+                    )
+                    return HttpResponseRedirect(
+                        f"{reverse('admin:billing_bill_changelist')}?billing_period={period}"
+                    )
+                except ValidationError as exc:
+                    self.message_user(request, f"Billing generation failed: {exc}", messages.ERROR)
+                except Exception as exc:
+                    logger.exception(
+                        "Unexpected error during bill generation for period %s", period
+                    )
+                    self.message_user(
+                        request,
+                        f"Unexpected error during bill generation: {exc}",
+                        messages.ERROR,
+                    )
+        else:
+            form = GenerateBillsForm()
+
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Generate Monthly Utility Bills",
+            "form": form,
+            "opts": self.model._meta,
+        }
+        return TemplateResponse(
+            request,
+            "admin/billing/bill/generate_bills.html",
+            context,
+        )

@@ -9,14 +9,19 @@ from apps.billing.models import AccountClassification
 from apps.billing.permissions import IsAdministrator
 from apps.billing.serializers import (
     AccountClassificationSerializer,
+    BillSerializer,
     CustomerSerializer,
     MeterSerializer,
+    TariffSerializer,
     WaterAccountSerializer,
 )
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
+    BillFactory,
     CustomerFactory,
     MeterFactory,
+    TariffBracketFactory,
+    TariffFactory,
     WaterAccountFactory,
 )
 
@@ -129,3 +134,17 @@ class TestSerializers:
         data = MeterSerializer(meter).data
         assert data["serial_number"] == "SN-777"
         assert data["account_number"] == meter.account.account_number
+
+    def test_tariff_serializer(self):
+        tariff = TariffFactory(name="Residential 2026")
+        TariffBracketFactory(tariff=tariff)
+        data = TariffSerializer(tariff).data
+        assert data["name"] == "Residential 2026"
+        assert len(data["brackets"]) == 1
+
+    def test_bill_serializer(self):
+        bill = BillFactory(bill_number="BIL-2026-001")
+        data = BillSerializer(bill).data
+        assert data["bill_number"] == "BIL-2026-001"
+        assert data["amount"] == "150.00"
+        assert data["account_number"] == bill.account.account_number

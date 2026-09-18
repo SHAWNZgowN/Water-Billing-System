@@ -1,0 +1,44 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static admin_modify %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+<a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+&rsaquo; <a href="{% url 'admin:app_list' app_label='billing' %}">Billing</a>
+&rsaquo; <a href="{% url 'admin:billing_bill_changelist' %}">Bills</a>
+&rsaquo; Generate Bills
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+    <div class="module aligned">
+        <h2>Generate Monthly Utility Bills</h2>
+        <p>This action evaluates all <strong>Approved</strong> meter readings for the selected billing period and generates atomic, reproducible bills using the applicable tariff rates.</p>
+        <br>
+        <form method="post" action="">
+            {% csrf_token %}
+            <div>
+                {% if form.errors %}
+                <p class="errornote">Please correct the errors below.</p>
+                {{ form.non_field_errors }}
+                {% endif %}
+
+                <div class="form-row">
+                    <div>
+                        {{ form.billing_period.errors }}
+                        <label for="{{ form.billing_period.id_for_label }}"><strong>{{ form.billing_period.label }}:</strong></label>
+                        {{ form.billing_period }}
+                        <div class="help">{{ form.billing_period.help_text }}</div>
+                    </div>
+                </div>
+            </div>
+            <br>
+            <div class="submit-row">
+                <input type="submit" value="Generate Bills" class="default" name="apply">
+                <a href="{% url 'admin:billing_bill_changelist' %}" class="button cancel-link">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

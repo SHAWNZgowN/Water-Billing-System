@@ -8,11 +8,14 @@ from django.core.files.base import ContentFile
 from apps.billing.models import (
     AccountClassification,
     AuditLog,
+    Bill,
     Customer,
     Meter,
     MeterReading,
     ReadingImportBatch,
     ReadingImportRow,
+    Tariff,
+    TariffBracket,
     WaterAccount,
 )
 
@@ -52,6 +55,18 @@ class BillingClerkUserFactory(UserFactory):
         if not create:
             return
         group, _ = Group.objects.get_or_create(name="Billing Clerk")
+        self.groups.add(group)
+
+
+class AdministratorUserFactory(UserFactory):
+    class Meta:
+        skip_postgeneration_save = True
+
+    @factory.post_generation
+    def set_admin_group(self, create, extracted, **kwargs):
+        if not create:
+            return
+        group, _ = Group.objects.get_or_create(name="Administrator")
         self.groups.add(group)
 
 
@@ -197,3 +212,71 @@ class MeterReadingFactory(factory.django.DjangoModelFactory):
     reviewed_by = None
     reviewed_at = None
     rejection_reason = ""
+
+
+class TariffFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = Tariff
+
+    classification = factory.SubFactory(AccountClassificationFactory)
+    name = factory.Sequence(lambda n: f"Tariff {n}")
+    effective_date = factory.LazyFunction(lambda: date(2026, 1, 1))
+    end_date = None
+    base_charge = Decimal("0.00")
+    description = "Test tariff version"
+
+
+class TariffBracketFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = TariffBracket
+
+    tariff = factory.SubFactory(TariffFactory)
+    tier_order = 1
+    lower_bound = Decimal("0.000")
+    upper_bound = None
+    rate = Decimal("15.00")
+
+
+class BillFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = Bill
+
+    bill_number = factory.Sequence(lambda n: f"BIL-202601-ACC{n:05d}")
+    account = factory.SubFactory(WaterAccountFactory)
+    reading = factory.SubFactory(
+        MeterReadingFactory,
+        account=factory.SelfAttribute("..account"),
+        status=MeterReading.Status.APPROVED,
+    )
+    tariff = factory.SubFactory(
+        TariffFactory,
+        classification=factory.SelfAttribute("..account.classification"),
+    )
+    billing_period = "2026-01"
+    current_reading = Decimal("10.000")
+    previous_reading = Decimal("0.000")
+    consumption = Decimal("10.000")
+    amount = Decimal("150.00")
+    tariff_snapshot = factory.LazyAttribute(
+        lambda o: {
+            "tariff_id": o.tariff.pk,
+            "tariff_name": o.tariff.name,
+            "classification": o.account.classification.name,
+            "effective_date": str(o.tariff.effective_date),
+            "end_date": str(o.tariff.end_date) if o.tariff.end_date else None,
+            "base_charge": str(o.tariff.base_charge),
+            "brackets": [
+                {
+                    "tier": 1,
+                    "lower_bound": "0.000",
+                    "upper_bound": None,
+                    "rate": "15.00",
+                    "consumption": "10.000",
+                    "amount": "150.00",
+                }
+            ],
+            "total_amount": "150.00",
+        }
+    )
+    issuing_user = factory.SubFactory(BillingClerkUserFactory)
+    payment_status = Bill.PaymentStatus.UNPAID
