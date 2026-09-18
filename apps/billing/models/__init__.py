@@ -2,6 +2,7 @@
 
 from .account import WaterAccount, WaterAccountQuerySet
 from .audit import AuditLog, AuditLogManager, AuditLogQuerySet
+from .bill import Bill, BillQuerySet
 from .classification import AccountClassification, AccountClassificationQuerySet
 from .customer import Customer, CustomerQuerySet
 from .meter import Meter, MeterQuerySet
@@ -12,6 +13,7 @@ from .reading_batch import (
     ReadingImportRow,
     ReadingImportRowQuerySet,
 )
+from .tariff import Tariff, TariffBracket, TariffQuerySet
 
 __all__ = [
     "AccountClassification",
@@ -19,6 +21,8 @@ __all__ = [
     "AuditLog",
     "AuditLogManager",
     "AuditLogQuerySet",
+    "Bill",
+    "BillQuerySet",
     "Customer",
     "CustomerQuerySet",
     "Meter",
@@ -29,6 +33,9 @@ __all__ = [
     "ReadingImportBatchQuerySet",
     "ReadingImportRow",
     "ReadingImportRowQuerySet",
+    "Tariff",
+    "TariffBracket",
+    "TariffQuerySet",
     "WaterAccount",
     "WaterAccountQuerySet",
 ]

@@ -2,6 +2,8 @@ from rest_framework.permissions import BasePermission
 
 ADMIN_GROUP_NAME = "Administrator"
 SUPERVISOR_GROUP_NAME = "Supervisor"
+BILLING_CLERK_GROUP_NAME = "Billing Clerk"
+CASHIER_GROUP_NAME = "Cashier"
 
 
 def is_supervisor_or_admin(user) -> bool:
@@ -11,6 +13,15 @@ def is_supervisor_or_admin(user) -> bool:
     if user.is_superuser:
         return True
     return user.groups.filter(name__in=[ADMIN_GROUP_NAME, SUPERVISOR_GROUP_NAME]).exists()
+
+
+def is_billing_clerk_or_admin(user) -> bool:
+    """Check whether a user is a superuser or belongs to Administrator or Billing Clerk groups."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    return user.groups.filter(name__in=[ADMIN_GROUP_NAME, BILLING_CLERK_GROUP_NAME]).exists()
 
 
 def is_admin(user) -> bool:
@@ -69,6 +80,29 @@ class SupervisorOrAdminMixin:
         return False
 
 
+class BillingClerkOrAdminMixin:
+    """Allows Billing Clerks and Administrators to create and modify records in Django Admin.
+
+    All staff can view; only billing clerks or administrators can add/change/action.
+    Hard delete is never permitted.
+    """
+
+    def _is_billing_clerk_or_admin(self, request):
+        return is_billing_clerk_or_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_staff
+
+    def has_add_permission(self, request):
+        return self._is_billing_clerk_or_admin(request)
+
+    def has_change_permission(self, request, obj=None):
+        return self._is_billing_clerk_or_admin(request)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 class IsAdministrator(BasePermission):
     """DRF permission: allows access only to superusers or members of the Administrator group."""
 
@@ -81,3 +115,10 @@ class IsSupervisorOrAdministrator(BasePermission):
 
     def has_permission(self, request, view):
         return is_supervisor_or_admin(request.user)
+
+
+class IsBillingClerkOrAdministrator(BasePermission):
+    """DRF permission: allows access to superusers, administrators, or billing clerks."""
+
+    def has_permission(self, request, view):
+        return is_billing_clerk_or_admin(request.user)

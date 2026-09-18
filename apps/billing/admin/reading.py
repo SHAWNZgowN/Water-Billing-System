@@ -8,8 +8,8 @@ from django.template.response import TemplateResponse
 
 from ..forms import RejectReadingsForm
 from ..models import MeterReading
-from ..permissions import SupervisorOrAdminMixin
-from ..services import MeterReadingService
+from ..permissions import SupervisorOrAdminMixin, is_billing_clerk_or_admin
+from ..services import BillingService, MeterReadingService
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +73,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "approve_selected_readings",
         "hold_selected_readings",
         "reject_selected_readings",
+        "generate_bills_for_selected_readings",
     ]
 
     @admin.action(description="Approve selected normal pending readings")
@@ -203,3 +204,61 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
             "admin/billing/meterreading/reject_readings_confirmation.html",
             context,
         )
+
+    @admin.action(description="Generate bills for selected approved readings")
+    def generate_bills_for_selected_readings(self, request, queryset):
+        if not is_billing_clerk_or_admin(request.user):
+            self.message_user(
+                request,
+                "Permission denied. Only billing clerks or administrators can generate bills.",
+                messages.ERROR,
+            )
+            return
+
+        eligible = queryset.filter(status=MeterReading.Status.APPROVED)
+        non_eligible_count = queryset.exclude(status=MeterReading.Status.APPROVED).count()
+        if non_eligible_count > 0:
+            self.message_user(
+                request,
+                f"Skipped {non_eligible_count} non-approved reading(s). "
+                "Only Approved readings can be billed.",
+                messages.WARNING,
+            )
+
+        if not eligible.exists():
+            self.message_user(
+                request, "No eligible approved readings selected for billing.", messages.WARNING
+            )
+            return
+
+        periods = set(eligible.values_list("billing_period", flat=True))
+        total_created = 0
+        total_skipped = 0
+
+        for period in periods:
+            period_account_ids = list(
+                eligible.filter(billing_period=period).values_list("account_id", flat=True)
+            )
+            try:
+                res = BillingService.generate_bills_for_period(
+                    billing_period=period,
+                    user=request.user,
+                    account_ids=period_account_ids,
+                )
+                total_created += res.created_count
+                total_skipped += res.skipped_count
+            except ValidationError as exc:
+                self.message_user(
+                    request,
+                    f"Error generating bills for period {period}: {exc}",
+                    messages.ERROR,
+                )
+
+        if total_created:
+            self.message_user(request, f"Generated {total_created} bill(s).", messages.SUCCESS)
+        if total_skipped:
+            self.message_user(
+                request,
+                f"{total_skipped} bill(s) were skipped as already generated.",
+                messages.INFO,
+            )

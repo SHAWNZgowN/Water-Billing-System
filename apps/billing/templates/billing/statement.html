@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Water Billing Statement - {{ bill.bill_number }}</title>
+    <style>
+        :root {
+            --primary-color: #1a365d;
+            --border-color: #cbd5e0;
+            --bg-light: #f7fafc;
+            --text-dark: #2d3748;
+            --text-muted: #718096;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: var(--text-dark);
+            background-color: #edf2f7;
+            padding: 24px;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: #ffffff;
+            padding: 36px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        .actions-bar {
+            margin-bottom: 24px;
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            border: 1px solid transparent;
+            font-size: 14px;
+        }
+
+        .btn-primary {
+            background-color: var(--primary-color);
+            color: #ffffff;
+        }
+
+        .btn-primary:hover {
+            background-color: #2a4365;
+        }
+
+        .btn-secondary {
+            background-color: #e2e8f0;
+            color: var(--text-dark);
+        }
+
+        .statement-header {
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 16px;
+            margin-bottom: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .statement-header h1 {
+            color: var(--primary-color);
+            font-size: 24px;
+            letter-spacing: -0.5px;
+        }
+
+        .statement-header .meta {
+            text-align: right;
+        }
+
+        .statement-header .meta strong {
+            display: block;
+            font-size: 16px;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-bottom: 24px;
+        }
+
+        .card {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 16px;
+            background-color: var(--bg-light);
+        }
+
+        .card-title {
+            font-size: 14px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--primary-color);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+        }
+
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 0;
+        }
+
+        .detail-label {
+            color: var(--text-muted);
+        }
+
+        .detail-value {
+            font-weight: 600;
+            text-align: right;
+        }
+
+        .table-section {
+            margin-bottom: 24px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+        }
+
+        th, td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        th {
+            background-color: var(--bg-light);
+            font-weight: 600;
+            color: var(--primary-color);
+            font-size: 13px;
+            text-transform: uppercase;
+        }
+
+        .text-right {
+            text-align: right;
+        }
+
+        .text-center {
+            text-align: center;
+        }
+
+        .total-box {
+            background-color: #ebf8ff;
+            border: 2px solid #bee3f8;
+            border-radius: 6px;
+            padding: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+        }
+
+        .total-box .status-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-weight: 700;
+            font-size: 12px;
+            text-transform: uppercase;
+            background: #feebc8;
+            color: #744210;
+        }
+
+        .total-box .status-badge.paid {
+            background: #c6f6d5;
+            color: #22543d;
+        }
+
+        .total-box .amount-due {
+            font-size: 28px;
+            font-weight: 800;
+            color: var(--primary-color);
+        }
+
+        .statement-footer {
+            border-top: 1px solid var(--border-color);
+            padding-top: 16px;
+            color: var(--text-muted);
+            font-size: 12px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        @media print {
+            body {
+                background: #ffffff;
+                padding: 0;
+            }
+
+            .container {
+                box-shadow: none;
+                padding: 0;
+                max-width: 100%;
+            }
+
+            .no-print {
+                display: none !important;
+            }
+
+            .total-box {
+                border: 1px solid #000;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="actions-bar no-print">
+            <button onclick="window.print()" class="btn btn-primary">Print Statement</button>
+            <button onclick="window.close()" class="btn btn-secondary">Close</button>
+        </div>
+
+        <header class="statement-header">
+            <div>
+                <h1>Cortes WaterWorks</h1>
+                <p>Municipality of Cortes, Bohol, Philippines</p>
+                <p>Official Water Billing Statement</p>
+            </div>
+            <div class="meta">
+                <strong>Statement #: {{ bill.bill_number }}</strong>
+                <p>Billing Period: {{ bill.billing_period }}</p>
+                <p>Issue Date: {{ bill.issue_date }}</p>
+            </div>
+        </header>
+
+        <div class="grid-2">
+            <div class="card">
+                <div class="card-title">Account Information</div>
+                <div class="detail-row">
+                    <span class="detail-label">Account No:</span>
+                    <span class="detail-value">{{ bill.account.account_number }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Customer:</span>
+                    <span class="detail-value">{{ bill.account.customer.full_name }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Address:</span>
+                    <span class="detail-value">{{ bill.account.address }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Barangay:</span>
+                    <span class="detail-value">{{ bill.account.barangay }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Classification:</span>
+                    <span class="detail-value">{{ bill.account.classification.name }}</span>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Meter &amp; Reading Details</div>
+                <div class="detail-row">
+                    <span class="detail-label">Meter Serial:</span>
+                    <span class="detail-value">{{ bill.reading.meter.serial_number }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Reading Date:</span>
+                    <span class="detail-value">{{ bill.reading.reading_date }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Previous Reading:</span>
+                    <span class="detail-value">{{ bill.previous_reading }} m³</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Current Reading:</span>
+                    <span class="detail-value">{{ bill.current_reading }} m³</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Total Consumption:</span>
+                    <span class="detail-value" style="color: var(--primary-color);">{{ bill.consumption }} m³</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-section">
+            <div class="card-title">Tariff &amp; Calculation Breakdown ({{ bill.tariff.name }})</div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Tier</th>
+                        <th>Consumption Range (m³)</th>
+                        <th class="text-right">Rate (₱/m³)</th>
+                        <th class="text-right">Billed Usage (m³)</th>
+                        <th class="text-right">Amount (₱)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for b in bill.tariff_snapshot.brackets %}
+                    <tr>
+                        <td>Tier {{ b.tier }}</td>
+                        <td>
+                            {{ b.lower_bound }} - 
+                            {% if b.upper_bound %}{{ b.upper_bound }}{% else %}Above{% endif %}
+                        </td>
+                        <td class="text-right">₱{{ b.rate }}</td>
+                        <td class="text-right">{{ b.consumption }}</td>
+                        <td class="text-right">₱{{ b.amount }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% if bill.tariff_snapshot.base_charge and bill.tariff_snapshot.base_charge != "0.00" %}
+                    <tr>
+                        <td colspan="4"><strong>Base / Minimum Charge</strong></td>
+                        <td class="text-right">₱{{ bill.tariff_snapshot.base_charge }}</td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="total-box">
+            <div>
+                <p style="font-weight: 600; text-transform: uppercase; font-size: 12px; color: var(--text-muted);">Payment State</p>
+                <span class="status-badge {% if bill.payment_status == 'paid' %}paid{% endif %}">
+                    {{ bill.get_payment_status_display }}
+                </span>
+            </div>
+            <div class="text-right">
+                <p style="font-size: 13px; font-weight: 600; color: var(--text-muted);">TOTAL AMOUNT DUE</p>
+                <div class="amount-due">₱{{ bill.amount }}</div>
+            </div>
+        </div>
+
+        <footer class="statement-footer">
+            <div>
+                Issued by: {{ bill.issuing_user.get_full_name|default:bill.issuing_user.username }}
+            </div>
+            <div>
+                Generated on: {{ bill.created_at|date:"Y-m-d H:i:s" }}
+            </div>
+        </footer>
+    </div>
+</body>
+</html>

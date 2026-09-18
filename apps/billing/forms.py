@@ -32,3 +32,22 @@ class RejectReadingsForm(forms.Form):
         ),
         help_text="A clear reason is required to reject meter readings.",
     )
+
+
+class GenerateBillsForm(forms.Form):
+    """Form for selecting a monthly billing period to generate bills."""
+
+    billing_period = forms.CharField(
+        max_length=7,
+        label="Billing Period",
+        help_text="Enter billing period in YYYY-MM format (e.g. 2026-01).",
+        widget=forms.TextInput(attrs={"placeholder": "YYYY-MM"}),
+    )
+
+    def clean_billing_period(self):
+        period = self.cleaned_data["billing_period"].strip()
+        import re
+
+        if not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", period):
+            raise forms.ValidationError("Billing period must be in YYYY-MM format.")
+        return period
