@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import models
 
 from .classification import AccountClassification
@@ -7,6 +9,55 @@ from .customer import Customer
 class WaterAccountQuerySet(models.QuerySet):
     def active(self):
         return self.filter(status=WaterAccount.Status.ACTIVE)
+
+    def with_balances(self):
+        from django.db.models import (
+            DecimalField,
+            ExpressionWrapper,
+            F,
+            OuterRef,
+            Subquery,
+            Sum,
+            Value,
+        )
+        from django.db.models.functions import Coalesce
+
+        from .bill import Bill
+        from .payment import Payment
+
+        billed_subquery = (
+            Bill.objects.filter(account=OuterRef("pk"))
+            .values("account")
+            .annotate(total=Sum("amount"))
+            .values("total")
+        )
+        paid_subquery = (
+            Payment.objects.filter(bill__account=OuterRef("pk"))
+            .values("bill__account")
+            .annotate(total=Sum("amount"))
+            .values("total")
+        )
+        return self.annotate(
+            _total_billed=Coalesce(
+                Subquery(
+                    billed_subquery,
+                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                ),
+                Value(Decimal("0.00"), output_field=DecimalField(max_digits=12, decimal_places=2)),
+            ),
+            _total_paid=Coalesce(
+                Subquery(
+                    paid_subquery,
+                    output_field=DecimalField(max_digits=12, decimal_places=2),
+                ),
+                Value(Decimal("0.00"), output_field=DecimalField(max_digits=12, decimal_places=2)),
+            ),
+        ).annotate(
+            _balance=ExpressionWrapper(
+                F("_total_billed") - F("_total_paid"),
+                output_field=DecimalField(max_digits=12, decimal_places=2),
+            )
+        )
 
 
 class WaterAccount(models.Model):
@@ -58,6 +109,38 @@ class WaterAccount(models.Model):
     @property
     def is_open(self):
         return self.status in (self.Status.ACTIVE, self.Status.PENDING)
+
+    @property
+    def total_billed(self) -> Decimal:
+        if hasattr(self, "_total_billed"):
+            return self._total_billed
+        res = self.bills.aggregate(total=models.Sum("amount"))["total"]
+        return res if res is not None else Decimal("0.00")
+
+    @property
+    def total_paid(self) -> Decimal:
+        if hasattr(self, "_total_paid"):
+            return self._total_paid
+        from .payment import Payment
+
+        res = Payment.objects.filter(bill__account=self).aggregate(total=models.Sum("amount"))[
+            "total"
+        ]
+        return res if res is not None else Decimal("0.00")
+
+    @property
+    def balance(self) -> Decimal:
+        if hasattr(self, "_balance"):
+            return self._balance
+        return self.total_billed - self.total_paid
+
+    def get_unpaid_bills(self):
+        """Return unpaid or partially paid bills for this account ordered by billing period."""
+        from .bill import Bill
+
+        return self.bills.filter(
+            payment_status__in=[Bill.PaymentStatus.UNPAID, Bill.PaymentStatus.PARTIALLY_PAID]
+        ).order_by("billing_period")
 
     def __str__(self):
         return f"{self.account_number} - {self.customer}"

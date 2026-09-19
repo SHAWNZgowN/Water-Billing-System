@@ -25,8 +25,11 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
         "billing_period",
         "consumption_display",
         "amount_display",
+        "total_paid_display",
+        "balance_display",
         "payment_status",
         "issue_date",
+        "post_payment_link",
         "statement_link",
     )
     list_filter = ("billing_period", "payment_status", "tariff")
@@ -54,11 +57,14 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
         "previous_reading",
         "consumption",
         "amount",
+        "total_paid_display",
+        "balance_display",
         "tariff_snapshot",
         "issuing_user",
         "issue_date",
         "created_at",
         "updated_at",
+        "post_payment_link",
         "statement_link",
     )
     ordering = ("-billing_period", "account__account_number")
@@ -71,6 +77,28 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
     @admin.display(description="Amount Due")
     def amount_display(self, obj):
         return f"₱{obj.amount}"
+
+    @admin.display(description="Paid")
+    def total_paid_display(self, obj):
+        return f"₱{obj.total_paid}"
+
+    @admin.display(description="Remaining Balance")
+    def balance_display(self, obj):
+        return f"₱{obj.remaining_balance}"
+
+    @admin.display(description="Payment")
+    def post_payment_link(self, obj):
+        if not obj.pk:
+            return "-"
+        if obj.payment_status == Bill.PaymentStatus.PAID:
+            return format_html('<span style="color: #15803d; font-weight: 600;">{}</span>', "Paid")
+        url = reverse("admin:billing_payment_post")
+        return format_html(
+            '<a href="{}?bill_id={}" class="button" '
+            'style="background: #0284c7; color: white;">Post Payment</a>',
+            url,
+            obj.pk,
+        )
 
     @admin.display(description="Statement")
     def statement_link(self, obj):

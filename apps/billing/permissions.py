@@ -15,6 +15,15 @@ def is_supervisor_or_admin(user) -> bool:
     return user.groups.filter(name__in=[ADMIN_GROUP_NAME, SUPERVISOR_GROUP_NAME]).exists()
 
 
+def is_cashier_or_admin(user) -> bool:
+    """Check whether a user is a superuser or belongs to Administrator or Cashier groups."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    return user.groups.filter(name__in=[ADMIN_GROUP_NAME, CASHIER_GROUP_NAME]).exists()
+
+
 def is_billing_clerk_or_admin(user) -> bool:
     """Check whether a user is a superuser or belongs to Administrator or Billing Clerk groups."""
     if not user or not user.is_authenticated:
@@ -103,6 +112,29 @@ class BillingClerkOrAdminMixin:
         return False
 
 
+class CashierOrAdminMixin:
+    """Allows Cashiers and Administrators to post payments in Django Admin.
+
+    All staff can view; only cashiers or administrators can post payments.
+    Editing posted payments and hard delete are never permitted.
+    """
+
+    def _is_cashier_or_admin(self, request):
+        return is_cashier_or_admin(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_staff
+
+    def has_add_permission(self, request):
+        return self._is_cashier_or_admin(request)
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 class IsAdministrator(BasePermission):
     """DRF permission: allows access only to superusers or members of the Administrator group."""
 
@@ -122,3 +154,10 @@ class IsBillingClerkOrAdministrator(BasePermission):
 
     def has_permission(self, request, view):
         return is_billing_clerk_or_admin(request.user)
+
+
+class IsCashierOrAdministrator(BasePermission):
+    """DRF permission: allows access to superusers, administrators, or cashiers."""
+
+    def has_permission(self, request, view):
+        return is_cashier_or_admin(request.user)

@@ -1,0 +1,188 @@
+import logging
+
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import HttpResponseRedirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
+from django.utils.html import format_html
+
+from ..forms import PostPaymentForm
+from ..models import Bill, Payment, WaterAccount
+from ..permissions import CashierOrAdminMixin
+from ..services import PaymentService
+
+logger = logging.getLogger(__name__)
+
+
+@admin.register(Payment)
+class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
+    """Admin interface for reviewing posted payments and recording new payments."""
+
+    list_display = (
+        "receipt_number",
+        "bill_link",
+        "account_display",
+        "customer_display",
+        "amount_display",
+        "payment_date",
+        "posting_user",
+        "created_at",
+    )
+    list_filter = ("payment_date", "posting_user")
+    search_fields = (
+        "receipt_number",
+        "bill__bill_number",
+        "bill__account__account_number",
+        "bill__account__customer__first_name",
+        "bill__account__customer__last_name",
+        "bill__account__customer__organization_name",
+    )
+    list_select_related = (
+        "bill",
+        "bill__account",
+        "bill__account__customer",
+        "posting_user",
+    )
+    readonly_fields = (
+        "receipt_number",
+        "bill_link",
+        "account_display",
+        "customer_display",
+        "amount_display",
+        "payment_date",
+        "posting_user",
+        "remarks",
+        "created_at",
+        "updated_at",
+    )
+    ordering = ("-payment_date", "-created_at")
+    date_hierarchy = "payment_date"
+
+    @admin.display(description="Amount Paid")
+    def amount_display(self, obj):
+        return f"₱{obj.amount}"
+
+    @admin.display(description="Bill")
+    def bill_link(self, obj):
+        if not obj.bill_id:
+            return "-"
+        url = reverse("admin:billing_bill_change", args=[obj.bill.pk])
+        return format_html('<a href="{}">{}</a>', url, obj.bill.bill_number)
+
+    @admin.display(description="Account")
+    def account_display(self, obj):
+        return obj.bill.account.account_number if obj.bill_id else "-"
+
+    @admin.display(description="Customer")
+    def customer_display(self, obj):
+        return obj.bill.account.customer.full_name if obj.bill_id else "-"
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "post/",
+                self.admin_site.admin_view(self.post_payment_view),
+                name="billing_payment_post",
+            ),
+        ]
+        return custom_urls + urls
+
+    def add_view(self, request, form_url="", extra_context=None):
+        """Redirect standard 'Add Payment' to the Cashier Post Payment workflow."""
+        return HttpResponseRedirect(reverse("admin:billing_payment_post"))
+
+    def post_payment_view(self, request):
+        """Dedicated Cashier posting screen with account lookup and unpaid bills summary."""
+        if not self._is_cashier_or_admin(request):
+            raise PermissionDenied("Only cashiers or administrators can post payments.")
+
+        account = None
+        selected_bill = None
+        unpaid_bills = []
+
+        # Parse query params for pre-population or account search
+        account_query = request.GET.get("account_search", "").strip()
+        account_id = request.GET.get("account_id")
+        bill_id = request.GET.get("bill_id")
+
+        if bill_id:
+            selected_bill = (
+                Bill.objects.filter(pk=bill_id)
+                .select_related("account", "account__customer")
+                .first()
+            )
+            if selected_bill:
+                account = selected_bill.account
+
+        if not account and account_id:
+            account = WaterAccount.objects.filter(pk=account_id).select_related("customer").first()
+
+        if not account and account_query:
+            account = (
+                WaterAccount.objects.filter(account_number__iexact=account_query)
+                .select_related("customer")
+                .first()
+            )
+
+        if account:
+            unpaid_bills = list(account.get_unpaid_bills())
+
+        if request.method == "POST":
+            form = PostPaymentForm(request.POST, account=account)
+            if form.is_valid():
+                bill = form.cleaned_data["bill"]
+                amount = form.cleaned_data["amount"]
+                receipt_number = form.cleaned_data["receipt_number"]
+                payment_date = form.cleaned_data["payment_date"]
+                remarks = form.cleaned_data.get("remarks", "")
+                try:
+                    payment = PaymentService.post_payment(
+                        bill=bill,
+                        amount=amount,
+                        receipt_number=receipt_number,
+                        user=request.user,
+                        payment_date=payment_date,
+                        remarks=remarks,
+                    )
+                    self.message_user(
+                        request,
+                        (
+                            f"Payment OR #{payment.receipt_number} of ₱{payment.amount} "
+                            f"successfully posted for bill {bill.bill_number}."
+                        ),
+                        messages.SUCCESS,
+                    )
+                    return HttpResponseRedirect(reverse("admin:billing_payment_changelist"))
+                except ValidationError as exc:
+                    self.message_user(request, f"Payment posting failed: {exc}", messages.ERROR)
+                except Exception as exc:
+                    logger.exception("Unexpected error posting payment: %s", exc)
+                    self.message_user(
+                        request,
+                        f"Unexpected error posting payment: {exc}",
+                        messages.ERROR,
+                    )
+        else:
+            initial_data = {}
+            if selected_bill:
+                initial_data["bill"] = selected_bill.pk
+                initial_data["amount"] = selected_bill.remaining_balance
+            form = PostPaymentForm(initial=initial_data, account=account)
+
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Post Water Bill Payment",
+            "form": form,
+            "opts": self.model._meta,
+            "account": account,
+            "unpaid_bills": unpaid_bills,
+            "selected_bill": selected_bill,
+            "account_query": account_query,
+        }
+        return TemplateResponse(
+            request,
+            "admin/billing/payment/post_payment.html",
+            context,
+        )
