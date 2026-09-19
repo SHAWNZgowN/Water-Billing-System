@@ -1,8 +1,11 @@
 import re
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import DecimalField, ExpressionWrapper, F, Sum, Value
+from django.db.models.functions import Coalesce
 
 from .account import WaterAccount
 from .reading import MeterReading
@@ -19,8 +22,29 @@ class BillQuerySet(models.QuerySet):
     def unpaid(self):
         return self.filter(payment_status=Bill.PaymentStatus.UNPAID)
 
+    def partially_paid(self):
+        return self.filter(payment_status=Bill.PaymentStatus.PARTIALLY_PAID)
+
     def paid(self):
         return self.filter(payment_status=Bill.PaymentStatus.PAID)
+
+    def outstanding(self):
+        return self.filter(
+            payment_status__in=[Bill.PaymentStatus.UNPAID, Bill.PaymentStatus.PARTIALLY_PAID]
+        )
+
+    def with_balance(self):
+        return self.annotate(
+            _total_paid=Coalesce(
+                Sum("payments__amount"),
+                Value(Decimal("0.00"), output_field=DecimalField()),
+            )
+        ).annotate(
+            _remaining_balance=ExpressionWrapper(
+                F("amount") - F("_total_paid"),
+                output_field=DecimalField(),
+            )
+        )
 
 
 class Bill(models.Model):
@@ -187,6 +211,28 @@ class Bill(models.Model):
                     raise ValidationError(
                         "Generated bills are immutable. Core financial fields cannot be modified."
                     )
+
+    @property
+    def total_paid(self) -> Decimal:
+        if hasattr(self, "_total_paid"):
+            return self._total_paid
+        res = self.payments.aggregate(total=models.Sum("amount"))["total"]
+        return res if res is not None else Decimal("0.00")
+
+    @property
+    def balance(self) -> Decimal:
+        if hasattr(self, "_remaining_balance"):
+            return self._remaining_balance
+        return max(Decimal("0.00"), self.amount - self.total_paid)
+
+    @property
+    def remaining_balance(self) -> Decimal:
+        return self.balance
+
+    def delete(self, *args, **kwargs):
+        if self.payments.exists():
+            raise ValidationError("Cannot delete a bill that has associated payments.")
+        super().delete(*args, **kwargs)
 
     def save(self, *args, **kwargs):
         self.full_clean()

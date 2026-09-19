@@ -1,11 +1,19 @@
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, render
+from rest_framework import viewsets
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import Bill
+from .models import Bill, Payment, WaterAccount
+from .permissions import IsCashierOrAdministrator
+from .serializers import (
+    BillSerializer,
+    PaymentCreateSerializer,
+    PaymentSerializer,
+)
+from .services import PaymentService
 
 
 @api_view(["GET"])
@@ -35,3 +43,56 @@ def bill_statement_view(request, pk):
     )
 
     return render(request, "billing/statement.html", {"bill": bill})
+
+
+class PaymentViewSet(viewsets.ModelViewSet):
+    """REST API ViewSet for utility bill payments."""
+
+    queryset = Payment.objects.select_related(
+        "bill", "bill__account", "bill__account__customer", "posting_user"
+    )
+    permission_classes = [IsAuthenticated, IsCashierOrAdministrator]
+
+    def get_serializer_class(self):
+        if self.action in ["create"]:
+            return PaymentCreateSerializer
+        return PaymentSerializer
+
+    def perform_create(self, serializer):
+        bill = serializer.validated_data["bill"]
+        amount = serializer.validated_data["amount"]
+        receipt_number = serializer.validated_data["receipt_number"]
+        payment_date = serializer.validated_data.get("payment_date")
+        remarks = serializer.validated_data.get("remarks", "")
+        payment = PaymentService.post_payment(
+            bill=bill,
+            amount=amount,
+            receipt_number=receipt_number,
+            user=self.request.user,
+            payment_date=payment_date,
+            remarks=remarks,
+        )
+        serializer.instance = payment
+
+    def destroy(self, request, *args, **kwargs):
+        raise PermissionDenied("Payment records cannot be deleted.")
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def account_unpaid_bills_api(request, account_number):
+    """API endpoint to query an account's unpaid bills and balance."""
+    account = get_object_or_404(
+        WaterAccount.objects.select_related("customer"),
+        account_number=account_number,
+    )
+    unpaid_bills = PaymentService.get_unpaid_bills_for_account(account)
+    serializer = BillSerializer(unpaid_bills, many=True)
+    return Response(
+        {
+            "account_number": account.account_number,
+            "customer_name": account.customer.full_name,
+            "total_balance": str(account.balance),
+            "unpaid_bills": serializer.data,
+        }
+    )

@@ -1,0 +1,155 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static admin_modify %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+<a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+&rsaquo; <a href="{% url 'admin:app_list' app_label='billing' %}">Billing</a>
+&rsaquo; <a href="{% url 'admin:billing_payment_changelist' %}">Payments</a>
+&rsaquo; Post Payment
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main" style="max-width: 960px;">
+    <!-- Account Search Section -->
+    <div class="module aligned" style="background: #fff; padding: 20px; border-radius: 6px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+        <h2 style="margin-top: 0; margin-bottom: 12px; color: #1e293b;">1. Search Customer Water Account</h2>
+        <p style="color: #64748b; margin-bottom: 16px;">Search by Account Number to view customer details, derived outstanding balance, and unpaid bills before accepting payment.</p>
+        <form method="get" action="" style="display: flex; gap: 10px; align-items: center;">
+            <input type="text" name="account_search" value="{{ account_query }}" placeholder="e.g. ACC00001" style="padding: 8px 12px; font-size: 14px; width: 280px; border: 1px solid #cbd5e1; border-radius: 4px;">
+            <button type="submit" class="button default" style="padding: 8px 16px; cursor: pointer;">Lookup Account</button>
+            {% if account %}
+            <a href="{% url 'admin:billing_payment_post' %}" class="button" style="padding: 8px 12px; color: #64748b;">Clear</a>
+            {% endif %}
+        </form>
+
+        {% if account %}
+        <div style="margin-top: 20px; padding: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;">
+                <div>
+                    <span style="font-size: 12px; text-transform: uppercase; color: #64748b; font-weight: 600;">Account Number</span>
+                    <div style="font-size: 16px; font-weight: 700; color: #0f172a;">{{ account.account_number }}</div>
+                </div>
+                <div>
+                    <span style="font-size: 12px; text-transform: uppercase; color: #64748b; font-weight: 600;">Customer Name</span>
+                    <div style="font-size: 16px; font-weight: 600; color: #0f172a;">{{ account.customer.full_name }}</div>
+                </div>
+                <div>
+                    <span style="font-size: 12px; text-transform: uppercase; color: #64748b; font-weight: 600;">Account Status</span>
+                    <div><span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; background: #dcfce7; color: #15803d;">{{ account.get_status_display }}</span></div>
+                </div>
+                <div>
+                    <span style="font-size: 12px; text-transform: uppercase; color: #64748b; font-weight: 600;">Authoritative Balance</span>
+                    <div style="font-size: 18px; font-weight: 700; color: {% if account.balance > 0 %}#b91c1c{% else %}#15803d{% endif %};">
+                        ₱{{ account.balance }}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div style="margin-top: 20px;">
+            <h3 style="margin-bottom: 8px; color: #334155;">Outstanding Bills for {{ account.account_number }}</h3>
+            {% if unpaid_bills %}
+            <table style="width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px;">
+                <thead>
+                    <tr style="background: #f1f5f9; text-align: left; border-bottom: 2px solid #cbd5e1;">
+                        <th style="padding: 10px;">Bill #</th>
+                        <th style="padding: 10px;">Period</th>
+                        <th style="padding: 10px; text-align: right;">Total Bill</th>
+                        <th style="padding: 10px; text-align: right;">Paid So Far</th>
+                        <th style="padding: 10px; text-align: right;">Remaining Due</th>
+                        <th style="padding: 10px; text-align: center;">Status</th>
+                        <th style="padding: 10px; text-align: center;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for b in unpaid_bills %}
+                    <tr style="border-bottom: 1px solid #e2e8f0; {% if selected_bill and selected_bill.pk == b.pk %}background: #eff6ff;{% endif %}">
+                        <td style="padding: 10px; font-weight: 600;">{{ b.bill_number }}</td>
+                        <td style="padding: 10px;">{{ b.billing_period }}</td>
+                        <td style="padding: 10px; text-align: right;">₱{{ b.amount }}</td>
+                        <td style="padding: 10px; text-align: right;">₱{{ b.total_paid }}</td>
+                        <td style="padding: 10px; text-align: right; font-weight: 700; color: #b91c1c;">₱{{ b.remaining_balance }}</td>
+                        <td style="padding: 10px; text-align: center;">
+                            <span style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: {% if b.payment_status == 'unpaid' %}#fee2e2; color: #991b1b;{% else %}#fef3c7; color: #92400e;{% endif %}">
+                                {{ b.get_payment_status_display }}
+                            </span>
+                        </td>
+                        <td style="padding: 10px; text-align: center;">
+                            <a href="?account_id={{ account.pk }}&bill_id={{ b.pk }}" class="button" style="padding: 4px 10px; font-size: 12px; text-decoration: none;">Select for Payment</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="color: #15803d; font-weight: 600; padding: 12px; background: #f0fdf4; border-radius: 4px;">
+                No unpaid or outstanding bills for this account. Account balance is ₱{{ account.balance }}.
+            </p>
+            {% endif %}
+        </div>
+        {% elif account_query %}
+        <p style="color: #b91c1c; margin-top: 12px; font-weight: 600;">No water account found matching "{{ account_query }}". Please verify the account number.</p>
+        {% endif %}
+    </div>
+
+    <!-- Post Payment Form Section -->
+    <div class="module aligned" style="background: #fff; padding: 20px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+        <h2 style="margin-top: 0; margin-bottom: 12px; color: #1e293b;">2. Post Official Payment</h2>
+        <p style="color: #64748b; margin-bottom: 20px;">Record official receipt details. Payments are safely posted within an atomic database transaction and cannot be edited or deleted once recorded.</p>
+
+        <form method="post" action="">
+            {% csrf_token %}
+            {% if form.errors %}
+            <div class="errornote" style="background: #fee2e2; color: #991b1b; padding: 12px; border-radius: 4px; margin-bottom: 16px;">
+                <strong>Please correct the errors below:</strong>
+                {{ form.non_field_errors }}
+            </div>
+            {% endif %}
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                <div class="form-row" style="grid-column: span 2;">
+                    <label for="{{ form.bill.id_for_label }}"><strong>{{ form.bill.label }}:</strong></label>
+                    {{ form.bill }}
+                    {% if form.bill.errors %}<div class="error" style="color: #b91c1c;">{{ form.bill.errors }}</div>{% endif %}
+                    <div class="help" style="color: #64748b; font-size: 12px;">{{ form.bill.help_text }}</div>
+                </div>
+
+                <div class="form-row">
+                    <label for="{{ form.amount.id_for_label }}"><strong>{{ form.amount.label }}:</strong></label>
+                    {{ form.amount }}
+                    {% if form.amount.errors %}<div class="error" style="color: #b91c1c;">{{ form.amount.errors }}</div>{% endif %}
+                    <div class="help" style="color: #64748b; font-size: 12px;">{{ form.amount.help_text }}</div>
+                </div>
+
+                <div class="form-row">
+                    <label for="{{ form.receipt_number.id_for_label }}"><strong>{{ form.receipt_number.label }}:</strong></label>
+                    {{ form.receipt_number }}
+                    {% if form.receipt_number.errors %}<div class="error" style="color: #b91c1c;">{{ form.receipt_number.errors }}</div>{% endif %}
+                    <div class="help" style="color: #64748b; font-size: 12px;">{{ form.receipt_number.help_text }}</div>
+                </div>
+
+                <div class="form-row">
+                    <label for="{{ form.payment_date.id_for_label }}"><strong>{{ form.payment_date.label }}:</strong></label>
+                    {{ form.payment_date }}
+                    {% if form.payment_date.errors %}<div class="error" style="color: #b91c1c;">{{ form.payment_date.errors }}</div>{% endif %}
+                    <div class="help" style="color: #64748b; font-size: 12px;">{{ form.payment_date.help_text }}</div>
+                </div>
+
+                <div class="form-row" style="grid-column: span 2;">
+                    <label for="{{ form.remarks.id_for_label }}"><strong>{{ form.remarks.label }}:</strong></label>
+                    {{ form.remarks }}
+                    {% if form.remarks.errors %}<div class="error" style="color: #b91c1c;">{{ form.remarks.errors }}</div>{% endif %}
+                </div>
+            </div>
+
+            <br>
+            <div class="submit-row" style="margin-top: 20px; display: flex; gap: 12px;">
+                <input type="submit" value="Post Payment" class="default" style="padding: 10px 24px; font-size: 14px; font-weight: 600; cursor: pointer;">
+                <a href="{% url 'admin:billing_payment_changelist' %}" class="button cancel-link" style="padding: 10px 16px;">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
