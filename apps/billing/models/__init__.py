@@ -6,6 +6,7 @@ from .bill import Bill, BillQuerySet
 from .classification import AccountClassification, AccountClassificationQuerySet
 from .customer import Customer, CustomerQuerySet
 from .meter import Meter, MeterQuerySet
+from .payment import Payment, PaymentQuerySet
 from .reading import MeterReading, MeterReadingQuerySet
 from .reading_batch import (
     ReadingImportBatch,
@@ -29,6 +30,8 @@ __all__ = [
     "MeterQuerySet",
     "MeterReading",
     "MeterReadingQuerySet",
+    "Payment",
+    "PaymentQuerySet",
     "ReadingImportBatch",
     "ReadingImportBatchQuerySet",
     "ReadingImportRow",

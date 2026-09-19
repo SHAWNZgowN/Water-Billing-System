@@ -12,6 +12,7 @@ from apps.billing.models import (
     Customer,
     Meter,
     MeterReading,
+    Payment,
     ReadingImportBatch,
     ReadingImportRow,
     Tariff,
@@ -67,6 +68,18 @@ class AdministratorUserFactory(UserFactory):
         if not create:
             return
         group, _ = Group.objects.get_or_create(name="Administrator")
+        self.groups.add(group)
+
+
+class CashierUserFactory(UserFactory):
+    class Meta:
+        skip_postgeneration_save = True
+
+    @factory.post_generation
+    def set_cashier_group(self, create, extracted, **kwargs):
+        if not create:
+            return
+        group, _ = Group.objects.get_or_create(name="Cashier")
         self.groups.add(group)
 
 
@@ -280,3 +293,15 @@ class BillFactory(factory.django.DjangoModelFactory):
     )
     issuing_user = factory.SubFactory(BillingClerkUserFactory)
     payment_status = Bill.PaymentStatus.UNPAID
+
+
+class PaymentFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = Payment
+
+    bill = factory.SubFactory(BillFactory)
+    amount = Decimal("50.00")
+    payment_date = factory.LazyFunction(date.today)
+    receipt_number = factory.Sequence(lambda n: f"OR-2026-{n:05d}")
+    posting_user = factory.SubFactory(CashierUserFactory)
+    remarks = "Test payment"
