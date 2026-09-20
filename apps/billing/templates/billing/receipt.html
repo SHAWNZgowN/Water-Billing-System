@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Official Payment Receipt - {{ payment.receipt_number }}</title>
+    <style>
+        :root {
+            --primary-color: #1a365d;
+            --border-color: #cbd5e0;
+            --bg-light: #f7fafc;
+            --text-dark: #2d3748;
+            --text-muted: #718096;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: var(--text-dark);
+            background-color: #edf2f7;
+            padding: 24px;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 720px;
+            margin: 0 auto;
+            background: #ffffff;
+            padding: 36px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        .actions-bar {
+            margin-bottom: 24px;
+            display: flex;
+            justify-content: flex-end;
+            gap: 12px;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            border: 1px solid transparent;
+            font-size: 14px;
+        }
+
+        .btn-primary {
+            background-color: var(--primary-color);
+            color: #ffffff;
+        }
+
+        .btn-primary:hover {
+            background-color: #2a4365;
+        }
+
+        .btn-secondary {
+            background-color: #e2e8f0;
+            color: var(--text-dark);
+        }
+
+        .receipt-header {
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 16px;
+            margin-bottom: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .receipt-header h1 {
+            color: var(--primary-color);
+            font-size: 22px;
+            letter-spacing: -0.5px;
+        }
+
+        .receipt-header .meta {
+            text-align: right;
+        }
+
+        .receipt-header .meta strong {
+            display: block;
+            font-size: 16px;
+            color: var(--primary-color);
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+
+        .card {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 16px;
+            background-color: var(--bg-light);
+        }
+
+        .card-title {
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--primary-color);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 6px;
+            margin-bottom: 10px;
+        }
+
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 4px 0;
+            font-size: 13px;
+        }
+
+        .detail-label {
+            color: var(--text-muted);
+        }
+
+        .detail-value {
+            font-weight: 600;
+            text-align: right;
+        }
+
+        .amount-box {
+            background-color: #f0fdf4;
+            border: 2px solid #bbf7d0;
+            border-radius: 6px;
+            padding: 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+        }
+
+        .amount-box .status-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-weight: 700;
+            font-size: 12px;
+            text-transform: uppercase;
+            background: #dcfce7;
+            color: #15803d;
+        }
+
+        .amount-box .amount-paid {
+            font-size: 30px;
+            font-weight: 800;
+            color: #15803d;
+        }
+
+        .receipt-footer {
+            border-top: 1px solid var(--border-color);
+            padding-top: 16px;
+            color: var(--text-muted);
+            font-size: 12px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .signature-section {
+            margin-top: 36px;
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        .signature-box {
+            text-align: center;
+            width: 240px;
+            border-top: 1px solid var(--text-dark);
+            padding-top: 6px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        @media print {
+            body {
+                background: #ffffff;
+                padding: 0;
+            }
+
+            .container {
+                box-shadow: none;
+                padding: 0;
+                max-width: 100%;
+            }
+
+            .no-print {
+                display: none !important;
+            }
+
+            .amount-box {
+                border: 1px solid #000;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="actions-bar no-print">
+            <button onclick="window.print()" class="btn btn-primary">Print Official Receipt</button>
+            <button onclick="window.close()" class="btn btn-secondary">Close</button>
+        </div>
+
+        <header class="receipt-header">
+            <div>
+                <h1>Cortes WaterWorks</h1>
+                <p>Municipality of Cortes, Bohol, Philippines</p>
+                <p>Official Water Bill Collection Receipt</p>
+            </div>
+            <div class="meta">
+                <strong>OR #: {{ payment.receipt_number }}</strong>
+                <p>Payment Date: {{ payment.payment_date }}</p>
+                <p>Time: {{ payment.created_at|date:"H:i:s" }}</p>
+            </div>
+        </header>
+
+        <div class="grid-2">
+            <div class="card">
+                <div class="card-title">Customer / Account Details</div>
+                <div class="detail-row">
+                    <span class="detail-label">Account No:</span>
+                    <span class="detail-value">{{ payment.bill.account.account_number }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Customer Name:</span>
+                    <span class="detail-value">{{ payment.bill.account.customer.full_name }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Address:</span>
+                    <span class="detail-value">{{ payment.bill.account.address }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Barangay:</span>
+                    <span class="detail-value">{{ payment.bill.account.barangay }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Classification:</span>
+                    <span class="detail-value">{{ payment.bill.account.classification.name }}</span>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Bill &amp; Applied Payment Details</div>
+                <div class="detail-row">
+                    <span class="detail-label">Bill Number:</span>
+                    <span class="detail-value">{{ payment.bill.bill_number }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Billing Period:</span>
+                    <span class="detail-value">{{ payment.bill.billing_period }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Bill Amount Due:</span>
+                    <span class="detail-value">₱{{ payment.bill.amount }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Bill Payment Status:</span>
+                    <span class="detail-value">{{ payment.bill.get_payment_status_display }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="detail-label">Remaining Balance:</span>
+                    <span class="detail-value">₱{{ payment.bill.remaining_balance }}</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="amount-box">
+            <div>
+                <p style="font-weight: 600; text-transform: uppercase; font-size: 12px; color: var(--text-muted);">Payment Received</p>
+                <span class="status-badge">Payment Posted</span>
+                {% if payment.remarks %}
+                <p style="margin-top: 6px; font-size: 12px; color: var(--text-muted);">Remarks: {{ payment.remarks }}</p>
+                {% endif %}
+            </div>
+            <div style="text-align: right;">
+                <p style="font-size: 13px; font-weight: 600; color: var(--text-muted);">AMOUNT RECEIVED (PHP)</p>
+                <div class="amount-paid">₱{{ payment.amount }}</div>
+            </div>
+        </div>
+
+        <div class="signature-section">
+            <div class="signature-box">
+                <p>{{ payment.posting_user.get_full_name|default:payment.posting_user.username }}</p>
+                <p style="font-size: 11px; font-weight: normal; color: var(--text-muted);">Authorized Cashier</p>
+            </div>
+        </div>
+
+        <footer class="receipt-footer" style="margin-top: 24px;">
+            <div>
+                Cashier: {{ payment.posting_user.username }}
+            </div>
+            <div>
+                Recorded: {{ payment.created_at|date:"Y-m-d H:i:s" }}
+            </div>
+        </footer>
+    </div>
+</body>
+</html>

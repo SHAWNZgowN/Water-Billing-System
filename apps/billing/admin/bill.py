@@ -10,7 +10,7 @@ from django.utils.html import format_html
 from ..forms import GenerateBillsForm
 from ..models import Bill
 from ..permissions import BillingClerkOrAdminMixin
-from ..services import BillingService
+from ..services import BillingService, ExportService
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,8 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
         "post_payment_link",
         "statement_link",
     )
-    list_filter = ("billing_period", "payment_status", "tariff")
+    list_filter = ("billing_period", "account__classification", "payment_status", "tariff")
+    actions = ["export_selected_bills_csv"]
     search_fields = (
         "bill_number",
         "account__account_number",
@@ -115,8 +116,35 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
                 self.admin_site.admin_view(self.generate_bills_view),
                 name="billing_bill_generate",
             ),
+            path(
+                "export/",
+                self.admin_site.admin_view(self.export_bills_csv_view),
+                name="billing_bill_export_csv",
+            ),
         ]
         return custom_urls + urls
+
+    def export_bills_csv_view(self, request):
+        """Export utility bills filtered by billing period and classification as CSV."""
+        if not request.user.is_staff:
+            raise PermissionDenied("Only staff members can export bills.")
+
+        billing_period = request.GET.get("billing_period")
+        classification = request.GET.get("classification") or request.GET.get(
+            "account__classification"
+        )
+        return ExportService.export_bills_to_csv(
+            billing_period=billing_period,
+            classification=classification,
+        )
+
+    @admin.action(description="Export selected bills to CSV")
+    def export_selected_bills_csv(self, request, queryset):
+        """Admin action to export selected bills to CSV."""
+        if not request.user.is_staff:
+            self.message_user(request, "Permission denied.", messages.ERROR)
+            return
+        return ExportService.export_bills_to_csv(queryset=queryset)
 
     def generate_bills_view(self, request):
         """Explicit admin action view to generate bills for a chosen monthly billing period."""

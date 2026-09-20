@@ -9,7 +9,7 @@ from django.urls import path
 from ..forms import ReadingImportUploadForm
 from ..models import ReadingImportBatch, ReadingImportRow
 from ..permissions import SupervisorOrAdminMixin
-from ..services import ReadingImportService
+from ..services import ExportService, ReadingImportService
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,12 @@ class ReadingImportBatchAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
     ordering = ("-uploaded_at",)
     date_hierarchy = "uploaded_at"
     inlines = [ReadingImportRowInline]
-    actions = ["confirm_selected_batches"]
+    actions = [
+        "confirm_selected_batches",
+        "export_batch_results_csv",
+        "export_invalid_rows_csv",
+        "export_abnormal_rows_csv",
+    ]
 
     def get_urls(self):
         urls = super().get_urls()
@@ -89,8 +94,69 @@ class ReadingImportBatchAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
                 self.admin_site.admin_view(self.confirm_batch_view),
                 name="billing_readingimportbatch_confirm",
             ),
+            path(
+                "<path:object_id>/export/",
+                self.admin_site.admin_view(self.export_batch_csv_view),
+                name="billing_readingimportbatch_export_csv",
+            ),
+            path(
+                "<path:object_id>/export-invalid/",
+                self.admin_site.admin_view(self.export_invalid_csv_view),
+                name="billing_readingimportbatch_export_invalid",
+            ),
+            path(
+                "<path:object_id>/export-abnormal/",
+                self.admin_site.admin_view(self.export_abnormal_csv_view),
+                name="billing_readingimportbatch_export_abnormal",
+            ),
         ]
         return custom_urls + urls
+
+    def export_batch_csv_view(self, request, object_id):
+        """Export all rows (import results) for a reading import batch."""
+        if not request.user.is_staff:
+            raise PermissionDenied("Only staff members can export batch results.")
+        batch = get_object_or_404(ReadingImportBatch, pk=object_id)
+        status_filter = request.GET.get("filter")
+        return ExportService.export_import_batch_to_csv(batch, status_filter=status_filter)
+
+    def export_invalid_csv_view(self, request, object_id):
+        """Export invalid rows for a reading import batch."""
+        if not request.user.is_staff:
+            raise PermissionDenied("Only staff members can export invalid rows.")
+        batch = get_object_or_404(ReadingImportBatch, pk=object_id)
+        return ExportService.export_import_batch_to_csv(batch, status_filter="invalid")
+
+    def export_abnormal_csv_view(self, request, object_id):
+        """Export abnormal rows for a reading import batch."""
+        if not request.user.is_staff:
+            raise PermissionDenied("Only staff members can export abnormal rows.")
+        batch = get_object_or_404(ReadingImportBatch, pk=object_id)
+        return ExportService.export_import_batch_to_csv(batch, status_filter="abnormal")
+
+    @admin.action(description="Export import results for selected batches (CSV)")
+    def export_batch_results_csv(self, request, queryset):
+        """Admin action to export all rows for selected batch(es)."""
+        if not request.user.is_staff:
+            self.message_user(request, "Permission denied.", messages.ERROR)
+            return
+        return ExportService.export_import_batch_to_csv(queryset)
+
+    @admin.action(description="Export invalid rows for selected batches (CSV)")
+    def export_invalid_rows_csv(self, request, queryset):
+        """Admin action to export invalid rows for selected batch(es)."""
+        if not request.user.is_staff:
+            self.message_user(request, "Permission denied.", messages.ERROR)
+            return
+        return ExportService.export_import_batch_to_csv(queryset, status_filter="invalid")
+
+    @admin.action(description="Export abnormal rows for selected batches (CSV)")
+    def export_abnormal_rows_csv(self, request, queryset):
+        """Admin action to export abnormal rows for selected batch(es)."""
+        if not request.user.is_staff:
+            self.message_user(request, "Permission denied.", messages.ERROR)
+            return
+        return ExportService.export_import_batch_to_csv(queryset, status_filter="abnormal")
 
     def add_view(self, request, form_url="", extra_context=None):
         if not self._is_supervisor_or_admin(request):

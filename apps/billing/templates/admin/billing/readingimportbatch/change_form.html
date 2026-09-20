@@ -12,6 +12,25 @@
       </form>
     </li>
   {% endif %}
+  {% if original %}
+    <li>
+      <a href="{% url 'admin:billing_readingimportbatch_export_csv' original.pk %}" class="btn" style="background: #0284c7; color: white; padding: 6px 12px; border-radius: 4px; font-weight: bold; margin-right: 6px;">
+        Export Results (CSV)
+      </a>
+    </li>
+    {% if original.error_rows_count > 0 %}
+    <li>
+      <a href="{% url 'admin:billing_readingimportbatch_export_invalid' original.pk %}" class="btn" style="background: #dc2626; color: white; padding: 6px 12px; border-radius: 4px; font-weight: bold; margin-right: 6px;">
+        Export Invalid Rows (CSV)
+      </a>
+    </li>
+    {% endif %}
+    <li>
+      <a href="{% url 'admin:billing_readingimportbatch_export_abnormal' original.pk %}" class="btn" style="background: #d97706; color: white; padding: 6px 12px; border-radius: 4px; font-weight: bold; margin-right: 6px;">
+        Export Abnormal Rows (CSV)
+      </a>
+    </li>
+  {% endif %}
   {{ block.super }}
 {% endblock %}
 

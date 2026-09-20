@@ -59,6 +59,25 @@ class WaterAccountQuerySet(models.QuerySet):
             )
         )
 
+    def with_outstanding_balance(self):
+        """Return accounts that have a net outstanding balance greater than zero."""
+        return self.with_balances().filter(_balance__gt=0)
+
+    def with_outstanding_bills(self):
+        """Return accounts that have unpaid or partially paid bills."""
+        from .bill import Bill
+
+        return (
+            self.with_balances()
+            .filter(
+                bills__payment_status__in=[
+                    Bill.PaymentStatus.UNPAID,
+                    Bill.PaymentStatus.PARTIALLY_PAID,
+                ]
+            )
+            .distinct()
+        )
+
 
 class WaterAccount(models.Model):
     """A billable water service account linked to a customer."""

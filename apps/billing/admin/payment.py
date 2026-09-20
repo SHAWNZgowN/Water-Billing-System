@@ -10,7 +10,7 @@ from django.utils.html import format_html
 from ..forms import PostPaymentForm
 from ..models import Bill, Payment, WaterAccount
 from ..permissions import CashierOrAdminMixin
-from ..services import PaymentService
+from ..services import ExportService, PaymentService
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +27,11 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
         "amount_display",
         "payment_date",
         "posting_user",
+        "receipt_link",
         "created_at",
     )
     list_filter = ("payment_date", "posting_user")
+    actions = ["export_selected_payments_csv"]
     search_fields = (
         "receipt_number",
         "bill__bill_number",
@@ -53,6 +55,7 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
         "payment_date",
         "posting_user",
         "remarks",
+        "receipt_link",
         "created_at",
         "updated_at",
     )
@@ -78,6 +81,13 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
     def customer_display(self, obj):
         return obj.bill.account.customer.full_name if obj.bill_id else "-"
 
+    @admin.display(description="Receipt")
+    def receipt_link(self, obj):
+        if not obj.pk:
+            return "-"
+        url = reverse("payment-receipt", kwargs={"pk": obj.pk})
+        return format_html('<a href="{}" target="_blank" class="button">Print Receipt</a>', url)
+
     def get_urls(self):
         urls = super().get_urls()
         custom_urls = [
@@ -86,8 +96,38 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
                 self.admin_site.admin_view(self.post_payment_view),
                 name="billing_payment_post",
             ),
+            path(
+                "export/",
+                self.admin_site.admin_view(self.export_payments_csv_view),
+                name="billing_payment_export_csv",
+            ),
         ]
         return custom_urls + urls
+
+    def export_payments_csv_view(self, request):
+        """Export payments filtered by payment date and cashier as CSV."""
+        if not request.user.is_staff:
+            raise PermissionDenied("Only staff members can export payments.")
+
+        payment_date = request.GET.get("payment_date") or request.GET.get("date")
+        date_from = request.GET.get("date_from")
+        date_to = request.GET.get("date_to")
+        cashier = request.GET.get("cashier") or request.GET.get("posting_user")
+
+        return ExportService.export_payments_to_csv(
+            payment_date=payment_date,
+            date_from=date_from,
+            date_to=date_to,
+            cashier=cashier,
+        )
+
+    @admin.action(description="Export selected payments to CSV")
+    def export_selected_payments_csv(self, request, queryset):
+        """Admin action to export selected payments to CSV."""
+        if not request.user.is_staff:
+            self.message_user(request, "Permission denied.", messages.ERROR)
+            return
+        return ExportService.export_payments_to_csv(queryset=queryset)
 
     def add_view(self, request, form_url="", extra_context=None):
         """Redirect standard 'Add Payment' to the Cashier Post Payment workflow."""

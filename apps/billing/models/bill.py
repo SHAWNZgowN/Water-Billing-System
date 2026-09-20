@@ -16,6 +16,15 @@ class BillQuerySet(models.QuerySet):
     def for_period(self, period: str):
         return self.filter(billing_period=period)
 
+    def for_classification(self, classification):
+        if hasattr(classification, "pk"):
+            return self.filter(account__classification=classification)
+        if isinstance(classification, int) or (
+            isinstance(classification, str) and classification.isdigit()
+        ):
+            return self.filter(account__classification_id=classification)
+        return self.filter(account__classification__name__iexact=str(classification))
+
     def for_account(self, account):
         return self.filter(account=account)
 
