@@ -1,0 +1,174 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+    .inquiry-landing {
+        max-width: 1000px;
+        margin: 20px auto;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    .inquiry-hero {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 30px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        margin-bottom: 24px;
+        text-align: center;
+    }
+    .inquiry-title {
+        font-size: 22px;
+        font-weight: 700;
+        color: #0f172a;
+        margin-top: 0;
+        margin-bottom: 8px;
+    }
+    .inquiry-subtitle {
+        color: #64748b;
+        font-size: 14px;
+        margin-bottom: 24px;
+    }
+    .search-form-hero {
+        display: flex;
+        max-width: 650px;
+        margin: 0 auto;
+        gap: 10px;
+    }
+    .search-form-hero input[type="text"] {
+        flex: 1;
+        padding: 10px 16px;
+        font-size: 15px;
+        border: 2px solid #cbd5e1;
+        border-radius: 6px;
+    }
+    .search-form-hero button {
+        background: #0284c7;
+        color: white;
+        border: none;
+        padding: 10px 24px;
+        font-size: 15px;
+        font-weight: 600;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+    .search-form-hero button:hover {
+        background: #0369a1;
+    }
+    .results-box {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 20px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+    .results-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+        margin-top: 12px;
+    }
+    .results-table th {
+        background: #f1f5f9;
+        color: #475569;
+        font-weight: 600;
+        text-align: left;
+        padding: 10px 12px;
+        border-bottom: 1px solid #cbd5e1;
+    }
+    .results-table td {
+        padding: 10px 12px;
+        border-bottom: 1px solid #f1f5f9;
+    }
+    .results-table tr:hover {
+        background: #f8fafc;
+    }
+    .btn-view {
+        background: #0284c7;
+        color: white;
+        padding: 5px 12px;
+        border-radius: 4px;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 12px;
+        display: inline-block;
+    }
+    .btn-view:hover {
+        background: #0369a1;
+        color: white;
+    }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+    &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+    &rsaquo; <a href="{% url 'admin:billing_wateraccount_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+    &rsaquo; {% translate 'Customer Inquiry Workflow' %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="inquiry-landing">
+    <div class="inquiry-hero">
+        <h2 class="inquiry-title">Staff Customer Inquiry Workflow</h2>
+        <p class="inquiry-subtitle">
+            Locate water accounts by account number, customer name, meter serial number, or service address to review unified history.
+        </p>
+        <form method="get" action="{% url 'admin:billing_wateraccount_inquiry' %}" class="search-form-hero">
+            <input type="text" name="q" placeholder="Enter account #, customer name, meter serial, or address..." value="{{ query|default:'' }}" autofocus>
+            <button type="submit">Search Account</button>
+        </form>
+    </div>
+
+    {% if query %}
+        <div class="results-box">
+            <h3 style="margin-top: 0; font-size: 16px; color: #0f172a;">
+                Search Results for "{{ query }}"
+                <span style="font-weight: normal; font-size: 13px; color: #64748b;">({{ accounts|length }} account(s) found)</span>
+            </h3>
+
+            {% if accounts %}
+            <table class="results-table">
+                <thead>
+                    <tr>
+                        <th>Account #</th>
+                        <th>Customer</th>
+                        <th>Classification</th>
+                        <th>Barangay</th>
+                        <th>Address</th>
+                        <th>Balance</th>
+                        <th style="text-align: right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for acc in accounts %}
+                    <tr>
+                        <td><strong>{{ acc.account_number }}</strong></td>
+                        <td>{{ acc.customer.full_name }}</td>
+                        <td>{{ acc.classification.name }}</td>
+                        <td>{{ acc.barangay }}</td>
+                        <td>{{ acc.address }}</td>
+                        <td style="font-weight: 700; color: {% if acc.balance > 0 %}#b91c1c{% else %}#15803d{% endif %};">
+                            ₱{{ acc.balance|floatformat:2 }}
+                        </td>
+                        <td style="text-align: right;">
+                            <a href="{% url 'admin:billing_wateraccount_history' acc.pk %}" class="btn-view">
+                                View History &rarr;
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div style="text-align: center; padding: 30px; color: #64748b;">
+                No water accounts matched your search criteria. Please check the spelling or search using another term.
+            </div>
+            {% endif %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

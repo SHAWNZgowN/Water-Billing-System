@@ -1,0 +1,524 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+    .inquiry-container {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 10px 0 30px 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    .search-box-bar {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 16px 20px;
+        margin-bottom: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+    }
+    .search-input-group {
+        display: flex;
+        gap: 10px;
+        flex: 1;
+        max-width: 600px;
+    }
+    .search-input-group input[type="text"] {
+        flex: 1;
+        padding: 8px 14px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 14px;
+    }
+    .btn-search {
+        background: #0284c7;
+        color: white;
+        border: none;
+        padding: 8px 18px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 14px;
+    }
+    .btn-search:hover {
+        background: #0369a1;
+    }
+    .overview-grid {
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+        gap: 20px;
+        margin-bottom: 24px;
+    }
+    .account-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 20px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+    .account-card-title {
+        font-size: 15px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #0f172a;
+        margin-top: 0;
+        margin-bottom: 14px;
+        padding-bottom: 8px;
+        border-bottom: 2px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .info-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px 20px;
+    }
+    .info-item {
+        font-size: 13px;
+    }
+    .info-label {
+        color: #64748b;
+        font-weight: 500;
+        margin-bottom: 2px;
+    }
+    .info-value {
+        color: #0f172a;
+        font-weight: 600;
+    }
+    .balance-card {
+        background: #f8fafc;
+        border: 2px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .balance-highlight {
+        font-size: 28px;
+        font-weight: 800;
+        color: #0f172a;
+        margin: 6px 0;
+    }
+    .balance-highlight.has-due {
+        color: #b91c1c;
+    }
+    .balance-highlight.paid-up {
+        color: #15803d;
+    }
+    .section-box {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 24px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+    .section-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #0f172a;
+        margin-top: 0;
+        margin-bottom: 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .data-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+    .data-table th {
+        background: #f1f5f9;
+        color: #475569;
+        font-weight: 600;
+        text-align: left;
+        padding: 10px 12px;
+        border-bottom: 1px solid #cbd5e1;
+    }
+    .data-table td {
+        padding: 10px 12px;
+        border-bottom: 1px solid #f1f5f9;
+        color: #334155;
+    }
+    .data-table tr:hover {
+        background-color: #f8fafc;
+    }
+    .badge {
+        display: inline-block;
+        padding: 3px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+    }
+    .badge-success { background: #dcfce7; color: #15803d; }
+    .badge-warning { background: #fef3c7; color: #92400e; }
+    .badge-danger { background: #fee2e2; color: #b91c1c; }
+    .badge-info { background: #e0f2fe; color: #0369a1; }
+    .badge-secondary { background: #f1f5f9; color: #475569; }
+    .held-badge {
+        background: #d97706;
+        color: #ffffff;
+        font-weight: 700;
+        padding: 4px 8px;
+        border-radius: 4px;
+        display: inline-block;
+    }
+    .held-details {
+        margin-top: 4px;
+        font-size: 11px;
+        color: #b45309;
+        font-weight: 600;
+    }
+    .btn-action {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 4px;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        border: 1px solid transparent;
+    }
+    .btn-primary-action { background: #0284c7; color: white; }
+    .btn-primary-action:hover { background: #0369a1; color: white; }
+    .btn-outline-action { border-color: #cbd5e1; color: #334155; background: #ffffff; }
+    .btn-outline-action:hover { background: #f8fafc; }
+    .text-right { text-align: right; }
+    .empty-state {
+        text-align: center;
+        padding: 24px;
+        color: #94a3b8;
+        font-style: italic;
+    }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+    &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+    &rsaquo; <a href="{% url 'admin:billing_wateraccount_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+    &rsaquo; <a href="{% url 'admin:billing_wateraccount_change' account.pk %}">{{ account.account_number }}</a>
+    &rsaquo; {% translate 'Account History & Inquiry' %}
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="inquiry-container">
+    <!-- Top Search & Quick Switch Bar -->
+    <div class="search-box-bar">
+        <form method="get" action="{% url 'admin:billing_wateraccount_inquiry' %}" class="search-input-group">
+            <input type="text" name="q" placeholder="Locate account by #, customer name, meter serial, or address..." value="{{ search_query|default:'' }}">
+            <button type="submit" class="btn-search">Search / Inquire</button>
+        </form>
+        <div>
+            <a href="{% url 'admin:billing_wateraccount_changelist' %}" class="btn-action btn-outline-action">&larr; Back to Accounts List</a>
+        </div>
+    </div>
+
+    <!-- Account Details & Derived Balance Grid -->
+    <div class="overview-grid">
+        <div class="account-card">
+            <h3 class="account-card-title">
+                <span>Account &amp; Customer Information</span>
+                <span class="badge {% if account.status == 'active' %}badge-success{% elif account.status == 'disconnected' %}badge-danger{% else %}badge-info{% endif %}">
+                    {{ account.get_status_display }}
+                </span>
+            </h3>
+            <div class="info-grid">
+                <div class="info-item">
+                    <div class="info-label">Account Number</div>
+                    <div class="info-value" style="font-size: 15px; color: #0284c7;">{{ account.account_number }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Classification</div>
+                    <div class="info-value">{{ classification.name }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Customer Name</div>
+                    <div class="info-value">{{ customer.full_name }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Contact / Phone</div>
+                    <div class="info-value">{{ customer.phone|default:"—" }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Email</div>
+                    <div class="info-value">{{ customer.email|default:"—" }}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Barangay</div>
+                    <div class="info-value">{{ account.barangay }}</div>
+                </div>
+                <div class="info-item" style="grid-column: span 2;">
+                    <div class="info-label">Service Address</div>
+                    <div class="info-value">{{ account.address }}</div>
+                </div>
+                {% if customer.notes %}
+                <div class="info-item" style="grid-column: span 2;">
+                    <div class="info-label">Customer Notes</div>
+                    <div class="info-value" style="font-weight: normal; font-size: 12px; color: #475569;">{{ customer.notes }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="balance-card">
+            <div>
+                <div class="info-label" style="text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700;">Outstanding Balance</div>
+                <div class="balance-highlight {% if derived_balance.balance > 0 %}has-due{% else %}paid-up{% endif %}">
+                    ₱{{ derived_balance.balance|floatformat:2 }}
+                </div>
+                <div style="font-size: 12px; color: #64748b; margin-top: 4px;">
+                    Unpaid Bills: <strong>{{ derived_balance.unpaid_bills_count }}</strong>
+                </div>
+                <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 12px 0;">
+                <div style="font-size: 12px; display: flex; justify-content: space-between; margin-bottom: 4px;">
+                    <span style="color: #64748b;">Total Billed:</span>
+                    <strong>₱{{ derived_balance.total_billed|floatformat:2 }}</strong>
+                </div>
+                <div style="font-size: 12px; display: flex; justify-content: space-between;">
+                    <span style="color: #64748b;">Total Paid:</span>
+                    <strong>₱{{ derived_balance.total_paid|floatformat:2 }}</strong>
+                </div>
+            </div>
+            <div style="margin-top: 16px;">
+                {% if derived_balance.balance > 0 or derived_balance.unpaid_bills_count > 0 %}
+                <a href="{% url 'admin:billing_payment_post' %}?account_id={{ account.pk }}" class="btn-action btn-primary-action" style="width: 100%; justify-content: center; padding: 8px;">
+                    💳 Post Payment (Pay Bills)
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Active & Historical Meters -->
+    <div class="section-box">
+        <h4 class="section-title">
+            <span>Water Meters (Active &amp; Historical)</span>
+            <span style="font-size: 12px; font-weight: normal; color: #64748b;">Total: {{ meters|length }}</span>
+        </h4>
+        {% if meters %}
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Serial Number</th>
+                    <th>Status</th>
+                    <th>Pipe Size</th>
+                    <th>Installation Date</th>
+                    <th>Initial Index</th>
+                    <th>Retirement Date</th>
+                    <th>Retirement Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for meter in meters %}
+                <tr>
+                    <td><strong>{{ meter.serial_number }}</strong></td>
+                    <td>
+                        {% if meter.is_active %}
+                        <span class="badge badge-success">Active</span>
+                        {% else %}
+                        <span class="badge badge-secondary">Retired</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ meter.size }}</td>
+                    <td>{{ meter.installation_date }}</td>
+                    <td>{{ meter.initial_reading }} m³</td>
+                    <td>{{ meter.retired_at|default:"—" }}</td>
+                    <td>{{ meter.retirement_reason|default:"—" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">No meters registered for this account.</div>
+        {% endif %}
+    </div>
+
+    <!-- Meter Readings & Dispositions (with reading comparison & held flag) -->
+    <div class="section-box">
+        <h4 class="section-title">
+            <span>Meter Readings &amp; Dispositions</span>
+            <span style="font-size: 12px; font-weight: normal; color: #64748b;">Total: {{ readings|length }}</span>
+        </h4>
+        {% if readings %}
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Billing Period</th>
+                    <th>Meter Serial</th>
+                    <th>Reading Date</th>
+                    <th>Previous Reading (m³)</th>
+                    <th>Current Reading (m³)</th>
+                    <th>Consumption (m³)</th>
+                    <th>Abnormal</th>
+                    <th>Status / Disposition</th>
+                    <th>Reviewer</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in readings %}
+                <tr {% if r.status == 'held' %}style="background-color: #fffbeb;"{% endif %}>
+                    <td><strong>{{ r.billing_period }}</strong></td>
+                    <td>{{ r.meter.serial_number }}</td>
+                    <td>{{ r.reading_date }}</td>
+                    <td><strong>{{ r.previous_reading }}</strong></td>
+                    <td><strong>{{ r.current_reading }}</strong></td>
+                    <td><strong style="color: #0284c7;">{{ r.consumption }}</strong></td>
+                    <td>
+                        {% if r.is_abnormal %}
+                        <span class="badge badge-warning">Abnormal</span>
+                        {% else %}
+                        <span style="color: #94a3b8;">Normal</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if r.status == 'approved' %}
+                        <span class="badge badge-success">Approved</span>
+                        {% elif r.status == 'held' %}
+                        <span class="held-badge">Held for Verification</span>
+                        <div class="held-details">
+                            Hold Note: {{ r.rejection_reason|default:r.remarks|default:"Held for verification" }}
+                        </div>
+                        {% elif r.status == 'rejected' %}
+                        <span class="badge badge-danger">Rejected</span>
+                        <div style="font-size: 11px; color: #b91c1c; margin-top: 2px;">
+                            Reason: {{ r.rejection_reason }}
+                        </div>
+                        {% else %}
+                        <span class="badge badge-info">Pending</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if r.reviewed_by %}
+                        {{ r.reviewed_by.username }} ({{ r.reviewed_at|date:"Y-m-d" }})
+                        {% else %}
+                        <span style="color: #94a3b8;">Unreviewed</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">No meter readings recorded for this account.</div>
+        {% endif %}
+    </div>
+
+    <!-- Bills History -->
+    <div class="section-box">
+        <h4 class="section-title">
+            <span>Billing History</span>
+            <span style="font-size: 12px; font-weight: normal; color: #64748b;">Total: {{ bills|length }}</span>
+        </h4>
+        {% if bills %}
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Bill Number</th>
+                    <th>Billing Period</th>
+                    <th>Tariff</th>
+                    <th>Consumption</th>
+                    <th class="text-right">Amount (₱)</th>
+                    <th class="text-right">Paid (₱)</th>
+                    <th class="text-right">Balance (₱)</th>
+                    <th>Status</th>
+                    <th>Issue Date</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for b in bills %}
+                <tr>
+                    <td><strong>{{ b.bill_number }}</strong></td>
+                    <td>{{ b.billing_period }}</td>
+                    <td>{{ b.tariff.name }}</td>
+                    <td>{{ b.consumption }} m³</td>
+                    <td class="text-right">₱{{ b.amount|floatformat:2 }}</td>
+                    <td class="text-right">₱{{ b.total_paid|floatformat:2 }}</td>
+                    <td class="text-right" style="font-weight: 700; color: {% if b.remaining_balance > 0 %}#b91c1c{% else %}#15803d{% endif %};">
+                        ₱{{ b.remaining_balance|floatformat:2 }}
+                    </td>
+                    <td>
+                        {% if b.payment_status == 'paid' %}
+                        <span class="badge badge-success">Paid</span>
+                        {% elif b.payment_status == 'partially_paid' %}
+                        <span class="badge badge-warning">Partial</span>
+                        {% else %}
+                        <span class="badge badge-danger">Unpaid</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ b.issue_date }}</td>
+                    <td class="text-right" style="white-space: nowrap;">
+                        <a href="{% url 'bill-statement' b.pk %}" target="_blank" class="btn-action btn-outline-action" title="Print Statement">
+                            🖨️ Print Bill
+                        </a>
+                        {% if b.payment_status != 'paid' %}
+                        <a href="{% url 'admin:billing_payment_post' %}?bill_id={{ b.pk }}" class="btn-action btn-primary-action" style="margin-left: 4px;">
+                            Pay
+                        </a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">No bills generated for this account yet.</div>
+        {% endif %}
+    </div>
+
+    <!-- Payments History -->
+    <div class="section-box">
+        <h4 class="section-title">
+            <span>Payment Records &amp; Official Receipts</span>
+            <span style="font-size: 12px; font-weight: normal; color: #64748b;">Total: {{ payments|length }}</span>
+        </h4>
+        {% if payments %}
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Official Receipt #</th>
+                    <th>Bill Number</th>
+                    <th>Payment Date</th>
+                    <th class="text-right">Amount Paid (₱)</th>
+                    <th>Cashier</th>
+                    <th>Remarks</th>
+                    <th class="text-right">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in payments %}
+                <tr>
+                    <td><strong>{{ p.receipt_number }}</strong></td>
+                    <td>{{ p.bill.bill_number }}</td>
+                    <td>{{ p.payment_date }}</td>
+                    <td class="text-right" style="font-weight: 700; color: #15803d;">₱{{ p.amount|floatformat:2 }}</td>
+                    <td>{{ p.posting_user.get_full_name|default:p.posting_user.username }}</td>
+                    <td>{{ p.remarks|default:"—" }}</td>
+                    <td class="text-right">
+                        <a href="{% url 'payment-receipt' p.pk %}" target="_blank" class="btn-action btn-outline-action" title="Print Official Receipt">
+                            🖨️ Print Receipt
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">No payments recorded for this account.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

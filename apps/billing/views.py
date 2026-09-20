@@ -45,6 +45,27 @@ def bill_statement_view(request, pk):
     return render(request, "billing/statement.html", {"bill": bill})
 
 
+@login_required
+def payment_receipt_view(request, pk):
+    """Protected HTML official receipt view intended for browser printing."""
+    if not request.user.is_staff:
+        raise PermissionDenied("Only staff members may view payment receipts.")
+
+    payment = get_object_or_404(
+        Payment.objects.select_related(
+            "bill",
+            "bill__account",
+            "bill__account__customer",
+            "bill__account__classification",
+            "bill__tariff",
+            "posting_user",
+        ),
+        pk=pk,
+    )
+
+    return render(request, "billing/receipt.html", {"payment": payment})
+
+
 class PaymentViewSet(viewsets.ModelViewSet):
     """REST API ViewSet for utility bill payments."""
 

@@ -5,11 +5,12 @@ from django.contrib.admin import helpers
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpResponseRedirect
 from django.template.response import TemplateResponse
+from django.urls import path
 
 from ..forms import RejectReadingsForm
 from ..models import MeterReading
 from ..permissions import SupervisorOrAdminMixin, is_billing_clerk_or_admin
-from ..services import BillingService, MeterReadingService
+from ..services import BillingService, ExportService, MeterReadingService
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +75,35 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "hold_selected_readings",
         "reject_selected_readings",
         "generate_bills_for_selected_readings",
+        "export_abnormal_readings_csv",
     ]
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "export-abnormal/",
+                self.admin_site.admin_view(self.export_abnormal_readings_view),
+                name="billing_meterreading_export_abnormal",
+            ),
+        ]
+        return custom_urls + urls
+
+    def export_abnormal_readings_view(self, request):
+        """Export abnormal meter readings flagged for verification as CSV."""
+        if not request.user.is_staff:
+            raise PermissionDenied("Only staff members can export abnormal readings.")
+
+        billing_period = request.GET.get("billing_period")
+        return ExportService.export_abnormal_readings_to_csv(billing_period=billing_period)
+
+    @admin.action(description="Export abnormal readings to CSV")
+    def export_abnormal_readings_csv(self, request, queryset):
+        """Admin action to export abnormal meter readings to CSV."""
+        if not request.user.is_staff:
+            self.message_user(request, "Permission denied.", messages.ERROR)
+            return
+        return ExportService.export_abnormal_readings_to_csv(queryset=queryset)
 
     @admin.action(description="Approve selected normal pending readings")
     def approve_selected_readings(self, request, queryset):

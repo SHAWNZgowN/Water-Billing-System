@@ -21,6 +21,12 @@ class PaymentQuerySet(models.QuerySet):
     def for_receipt(self, receipt_number: str):
         return self.filter(receipt_number=receipt_number)
 
+    def for_cashier(self, user):
+        return self.filter(posting_user=user)
+
+    def for_date(self, date_val):
+        return self.filter(payment_date=date_val)
+
     def total_collected(self) -> Decimal:
         res = self.aggregate(total=models.Sum("amount"))["total"]
         return res if res is not None else Decimal("0.00")
