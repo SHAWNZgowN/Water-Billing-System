@@ -47,6 +47,14 @@ class ExportService:
         return response
 
     @classmethod
+    def _export(cls, *, queryset, filename: str, headers: list[str], row_extractor):
+        """Generic CSV export: iterate queryset, extract rows, return CSV response."""
+        def get_rows():
+            for obj in queryset.iterator():
+                yield row_extractor(obj)
+        return cls.create_csv_response(filename, headers, get_rows())
+
+    @classmethod
     def export_bills_to_csv(
         cls,
         queryset: Optional[QuerySet[Bill]] = None,
@@ -92,27 +100,28 @@ class ExportService:
             "Issue Date",
         ]
 
-        def get_rows():
-            for bill in queryset:
-                yield [
-                    bill.bill_number,
-                    bill.account.account_number,
-                    bill.account.customer.full_name,
-                    bill.account.classification.name,
-                    bill.billing_period,
-                    str(bill.current_reading),
-                    str(bill.previous_reading),
-                    str(bill.consumption),
-                    f"{bill.amount:.2f}",
-                    f"{bill.total_paid:.2f}",
-                    f"{bill.remaining_balance:.2f}",
-                    bill.get_payment_status_display(),
-                    str(bill.issue_date),
-                ]
-
         period_suffix = f"_{billing_period}" if billing_period else ""
         filename = f"bills_export{period_suffix}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-        return cls.create_csv_response(filename, headers, get_rows())
+        return cls._export(
+            queryset=queryset,
+            filename=filename,
+            headers=headers,
+            row_extractor=lambda bill: [
+                bill.bill_number,
+                bill.account.account_number,
+                bill.account.customer.full_name,
+                bill.account.classification.name,
+                bill.billing_period,
+                str(bill.current_reading),
+                str(bill.previous_reading),
+                str(bill.consumption),
+                f"{bill.amount:.2f}",
+                f"{bill.total_paid:.2f}",
+                f"{bill.remaining_balance:.2f}",
+                bill.get_payment_status_display(),
+                str(bill.issue_date),
+            ],
+        )
 
     @classmethod
     def export_payments_to_csv(
@@ -163,27 +172,27 @@ class ExportService:
             "Created At",
         ]
 
-        def get_rows():
-            for payment in queryset:
-                cashier_name = (
+        filename = f"payments_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        return cls._export(
+            queryset=queryset,
+            filename=filename,
+            headers=headers,
+            row_extractor=lambda payment: [
+                payment.receipt_number,
+                str(payment.payment_date),
+                payment.bill.bill_number if payment.bill else "",
+                payment.bill.account.account_number if payment.bill else "",
+                payment.bill.account.customer.full_name if payment.bill else "",
+                f"{payment.amount:.2f}",
+                (
                     payment.posting_user.get_full_name() or payment.posting_user.username
                     if payment.posting_user
                     else ""
-                )
-                yield [
-                    payment.receipt_number,
-                    str(payment.payment_date),
-                    payment.bill.bill_number if payment.bill else "",
-                    payment.bill.account.account_number if payment.bill else "",
-                    payment.bill.account.customer.full_name if payment.bill else "",
-                    f"{payment.amount:.2f}",
-                    cashier_name,
-                    payment.remarks,
-                    payment.created_at.strftime("%Y-%m-%d %H:%M:%S"),
-                ]
-
-        filename = f"payments_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-        return cls.create_csv_response(filename, headers, get_rows())
+                ),
+                payment.remarks,
+                payment.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+            ],
+        )
 
     @classmethod
     def export_outstanding_accounts_to_csv(
@@ -228,24 +237,24 @@ class ExportService:
             "Unpaid Bills Count",
         ]
 
-        def get_rows():
-            for account in queryset:
-                unpaid_count = account.get_unpaid_bills().count()
-                yield [
-                    account.account_number,
-                    account.customer.full_name,
-                    account.classification.name,
-                    account.barangay,
-                    account.address,
-                    account.get_status_display(),
-                    f"{account.total_billed:.2f}",
-                    f"{account.total_paid:.2f}",
-                    f"{account.balance:.2f}",
-                    unpaid_count,
-                ]
-
         filename = f"outstanding_accounts_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-        return cls.create_csv_response(filename, headers, get_rows())
+        return cls._export(
+            queryset=queryset,
+            filename=filename,
+            headers=headers,
+            row_extractor=lambda account: [
+                account.account_number,
+                account.customer.full_name,
+                account.classification.name,
+                account.barangay,
+                account.address,
+                account.get_status_display(),
+                f"{account.total_billed:.2f}",
+                f"{account.total_paid:.2f}",
+                f"{account.balance:.2f}",
+                account.get_unpaid_bills().count(),
+            ],
+        )
 
     @classmethod
     def export_import_batch_to_csv(
@@ -295,24 +304,25 @@ class ExportService:
             "Error Message",
         ]
 
-        def get_rows():
-            for row in rows:
-                yield [
-                    row.row_number,
-                    row.account_number,
-                    row.meter_serial_number,
-                    row.billing_period,
-                    str(row.reading_date) if row.reading_date else "",
-                    str(row.current_reading) if row.current_reading is not None else "",
-                    str(row.previous_reading) if row.previous_reading is not None else "",
-                    str(row.consumption) if row.consumption is not None else "",
-                    "Yes" if row.is_abnormal else "No",
-                    row.get_status_display(),
-                    row.error_message,
-                ]
-
         filename = f"{file_prefix}_{suffix}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-        return cls.create_csv_response(filename, headers, get_rows())
+        return cls._export(
+            queryset=rows,
+            filename=filename,
+            headers=headers,
+            row_extractor=lambda row: [
+                row.row_number,
+                row.account_number,
+                row.meter_serial_number,
+                row.billing_period,
+                str(row.reading_date) if row.reading_date else "",
+                str(row.current_reading) if row.current_reading is not None else "",
+                str(row.previous_reading) if row.previous_reading is not None else "",
+                str(row.consumption) if row.consumption is not None else "",
+                "Yes" if row.is_abnormal else "No",
+                row.get_status_display(),
+                row.error_message,
+            ],
+        )
 
     @classmethod
     def export_abnormal_readings_to_csv(
@@ -353,23 +363,24 @@ class ExportService:
             "Rejection/Hold Reason",
         ]
 
-        def get_rows():
-            for r in queryset:
-                yield [
-                    r.account.account_number,
-                    r.account.customer.full_name,
-                    r.meter.serial_number,
-                    r.billing_period,
-                    str(r.reading_date),
-                    str(r.current_reading),
-                    str(r.previous_reading),
-                    str(r.consumption),
-                    r.get_status_display(),
-                    r.remarks,
-                    r.submitting_user.username if r.submitting_user else "",
-                    r.reviewed_by.username if r.reviewed_by else "",
-                    r.rejection_reason,
-                ]
-
         filename = f"abnormal_readings_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-        return cls.create_csv_response(filename, headers, get_rows())
+        return cls._export(
+            queryset=queryset,
+            filename=filename,
+            headers=headers,
+            row_extractor=lambda r: [
+                r.account.account_number,
+                r.account.customer.full_name,
+                r.meter.serial_number,
+                r.billing_period,
+                str(r.reading_date),
+                str(r.current_reading),
+                str(r.previous_reading),
+                str(r.consumption),
+                r.get_status_display(),
+                r.remarks,
+                r.submitting_user.username if r.submitting_user else "",
+                r.reviewed_by.username if r.reviewed_by else "",
+                r.rejection_reason,
+            ],
+        )

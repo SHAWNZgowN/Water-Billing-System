@@ -7,7 +7,12 @@ from django.contrib.auth.models import AnonymousUser, Group
 
 from apps.billing.filters import ActiveStatusFilter
 from apps.billing.models import AccountClassification
-from apps.billing.permissions import IsAdministrator, IsCashierOrAdministrator
+from apps.billing.permissions import (
+    IsAdministrator,
+    IsCashierOrAdministrator,
+    IsPlumber,
+    IsPlumberOrAdministrator,
+)
 from apps.billing.serializers import (
     AccountClassificationSerializer,
     BillSerializer,
@@ -83,6 +88,66 @@ class TestIsCashierOrAdministratorPermission:
     def test_superuser_allowed(self, admin_user):
         permission = IsCashierOrAdministrator()
         request = MagicMock(user=admin_user)
+        assert permission.has_permission(request, None) is True
+
+
+@pytest.mark.django_db
+class TestIsPlumberOrAdministratorPermission:
+    def test_anonymous_denied(self):
+        permission = IsPlumberOrAdministrator()
+        request = MagicMock(user=AnonymousUser())
+        assert permission.has_permission(request, None) is False
+
+    def test_regular_staff_denied(self, staff_user):
+        permission = IsPlumberOrAdministrator()
+        request = MagicMock(user=staff_user)
+        assert permission.has_permission(request, None) is False
+
+    def test_plumber_group_allowed(self, staff_user):
+        group, _ = Group.objects.get_or_create(name="Plumber")
+        staff_user.groups.add(group)
+        permission = IsPlumberOrAdministrator()
+        request = MagicMock(user=staff_user)
+        assert permission.has_permission(request, None) is True
+
+    def test_admin_group_allowed(self, staff_user):
+        group, _ = Group.objects.get_or_create(name="Administrator")
+        staff_user.groups.add(group)
+        permission = IsPlumberOrAdministrator()
+        request = MagicMock(user=staff_user)
+        assert permission.has_permission(request, None) is True
+
+    def test_superuser_allowed(self, admin_user):
+        permission = IsPlumberOrAdministrator()
+        request = MagicMock(user=admin_user)
+        assert permission.has_permission(request, None) is True
+
+
+@pytest.mark.django_db
+class TestIsPlumberPermission:
+    def test_anonymous_denied(self):
+        permission = IsPlumber()
+        request = MagicMock(user=AnonymousUser())
+        assert permission.has_permission(request, None) is False
+
+    def test_regular_staff_denied(self, staff_user):
+        permission = IsPlumber()
+        request = MagicMock(user=staff_user)
+        assert permission.has_permission(request, None) is False
+
+    def test_admin_group_denied(self, staff_user):
+        """IsPlumber strictly allows only Plumber group members."""
+        group, _ = Group.objects.get_or_create(name="Administrator")
+        staff_user.groups.add(group)
+        permission = IsPlumber()
+        request = MagicMock(user=staff_user)
+        assert permission.has_permission(request, None) is False
+
+    def test_plumber_group_allowed(self, staff_user):
+        group, _ = Group.objects.get_or_create(name="Plumber")
+        staff_user.groups.add(group)
+        permission = IsPlumber()
+        request = MagicMock(user=staff_user)
         assert permission.has_permission(request, None) is True
 
 

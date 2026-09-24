@@ -83,3 +83,20 @@ class TestBaseSettings:
 
     def test_password_validators_configured(self, settings):
         assert len(settings.AUTH_PASSWORD_VALIDATORS) >= 4
+
+    def test_argon2_configured_as_primary_hasher(self, settings):
+        assert settings.PASSWORD_HASHERS[0] == "django.contrib.auth.hashers.Argon2PasswordHasher"
+
+    def test_fallback_password_hashers_configured(self, settings):
+        assert "django.contrib.auth.hashers.PBKDF2PasswordHasher" in settings.PASSWORD_HASHERS
+        assert "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher" in settings.PASSWORD_HASHERS
+
+    def test_simple_jwt_configured_without_hardcoded_secrets(self, settings):
+        from datetime import timedelta
+
+        from rest_framework_simplejwt.settings import api_settings
+
+        assert api_settings.ACCESS_TOKEN_LIFETIME == timedelta(minutes=60)
+        assert api_settings.REFRESH_TOKEN_LIFETIME == timedelta(days=7)
+        assert api_settings.ROTATE_REFRESH_TOKENS is False
+        assert api_settings.SIGNING_KEY == settings.SECRET_KEY

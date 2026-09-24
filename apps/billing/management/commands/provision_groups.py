@@ -1,11 +1,20 @@
 from django.contrib.auth.models import Group
 from django.core.management.base import BaseCommand
 
+from apps.billing.permissions import (
+    ADMIN_GROUP_NAME,
+    BILLING_CLERK_GROUP_NAME,
+    CASHIER_GROUP_NAME,
+    PLUMBER_GROUP_NAME,
+    SUPERVISOR_GROUP_NAME,
+)
+
 GROUP_NAMES = [
-    "Administrator",
-    "Supervisor",
-    "Billing Clerk",
-    "Cashier",
+    ADMIN_GROUP_NAME,
+    SUPERVISOR_GROUP_NAME,
+    BILLING_CLERK_GROUP_NAME,
+    CASHIER_GROUP_NAME,
+    PLUMBER_GROUP_NAME,
 ]
 
 
