@@ -4,134 +4,121 @@ ADMIN_GROUP_NAME = "Administrator"
 SUPERVISOR_GROUP_NAME = "Supervisor"
 BILLING_CLERK_GROUP_NAME = "Billing Clerk"
 CASHIER_GROUP_NAME = "Cashier"
+PLUMBER_GROUP_NAME = "Plumber"
+
+
+def _has_role(user, *group_names: str) -> bool:
+    """Check whether user is a superuser or belongs to any of the given groups."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    return user.groups.filter(name__in=group_names).exists()
+
+
+def is_plumber(user) -> bool:
+    """Check whether a user is an active authenticated member of the Plumber group."""
+    if not user or not user.is_authenticated:
+        return False
+    return user.groups.filter(name=PLUMBER_GROUP_NAME).exists()
+
+
+def is_plumber_or_admin(user) -> bool:
+    """Check whether a user is a superuser or belongs to Administrator or Plumber groups."""
+    return _has_role(user, ADMIN_GROUP_NAME, PLUMBER_GROUP_NAME)
 
 
 def is_supervisor_or_admin(user) -> bool:
     """Check whether a user is a superuser or belongs to Administrator or Supervisor groups."""
-    if not user or not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return user.groups.filter(name__in=[ADMIN_GROUP_NAME, SUPERVISOR_GROUP_NAME]).exists()
+    return _has_role(user, ADMIN_GROUP_NAME, SUPERVISOR_GROUP_NAME)
 
 
 def is_cashier_or_admin(user) -> bool:
     """Check whether a user is a superuser or belongs to Administrator or Cashier groups."""
-    if not user or not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return user.groups.filter(name__in=[ADMIN_GROUP_NAME, CASHIER_GROUP_NAME]).exists()
+    return _has_role(user, ADMIN_GROUP_NAME, CASHIER_GROUP_NAME)
 
 
 def is_billing_clerk_or_admin(user) -> bool:
     """Check whether a user is a superuser or belongs to Administrator or Billing Clerk groups."""
-    if not user or not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return user.groups.filter(name__in=[ADMIN_GROUP_NAME, BILLING_CLERK_GROUP_NAME]).exists()
+    return _has_role(user, ADMIN_GROUP_NAME, BILLING_CLERK_GROUP_NAME)
 
 
 def is_admin(user) -> bool:
     """Check whether a user is a superuser or belongs to Administrator group."""
-    if not user or not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return user.groups.filter(name=ADMIN_GROUP_NAME).exists()
+    return _has_role(user, ADMIN_GROUP_NAME)
 
 
-class AdminOnlyMixin:
-    """Restricts write access in Django Admin to superusers or Administrator group.
+class RoleBasedAdminMixin:
+    """Base mixin that restricts Django Admin write access based on group membership.
 
-    All staff can view/search; only administrators can add or change.
+    All staff can view/search; only users in ``allowed_groups`` (or superusers) can add or change.
     Hard delete is never permitted — deactivate or close records instead.
     """
 
-    def _is_admin(self, request):
-        return is_admin(request.user)
+    allowed_groups: tuple[str, ...] = ()
+
+    def _has_write_access(self, request):
+        return _has_role(request.user, *self.allowed_groups)
+
+    _is_admin = _has_write_access
+    _is_supervisor_or_admin = _has_write_access
+    _is_billing_clerk_or_admin = _has_write_access
+    _is_cashier_or_admin = _has_write_access
 
     def has_view_permission(self, request, obj=None):
         """Allow all staff to view/list/search — no model-level perm required."""
         return request.user.is_staff
 
     def has_add_permission(self, request):
-        return self._is_admin(request)
+        return self._has_write_access(request)
 
     def has_change_permission(self, request, obj=None):
-        return self._is_admin(request)
+        return self._has_write_access(request)
 
     def has_delete_permission(self, request, obj=None):
         return False  # Never hard delete — deactivate/close instead
 
 
-class SupervisorOrAdminMixin:
+class AdminOnlyMixin(RoleBasedAdminMixin):
+    """Restricts write access in Django Admin to superusers or Administrator group.
+
+    All staff can view/search; only administrators can add or change.
+    Hard delete is never permitted — deactivate or close records instead.
+    """
+
+    allowed_groups = (ADMIN_GROUP_NAME,)
+
+
+class SupervisorOrAdminMixin(RoleBasedAdminMixin):
     """Allows Supervisors and Administrators to create and modify records in Django Admin.
 
     All staff can view; only supervisors or administrators can add/change/action.
     Hard delete is never permitted.
     """
 
-    def _is_supervisor_or_admin(self, request):
-        return is_supervisor_or_admin(request.user)
-
-    def has_view_permission(self, request, obj=None):
-        return request.user.is_staff
-
-    def has_add_permission(self, request):
-        return self._is_supervisor_or_admin(request)
-
-    def has_change_permission(self, request, obj=None):
-        return self._is_supervisor_or_admin(request)
-
-    def has_delete_permission(self, request, obj=None):
-        return False
+    allowed_groups = (ADMIN_GROUP_NAME, SUPERVISOR_GROUP_NAME)
 
 
-class BillingClerkOrAdminMixin:
+class BillingClerkOrAdminMixin(RoleBasedAdminMixin):
     """Allows Billing Clerks and Administrators to create and modify records in Django Admin.
 
     All staff can view; only billing clerks or administrators can add/change/action.
     Hard delete is never permitted.
     """
 
-    def _is_billing_clerk_or_admin(self, request):
-        return is_billing_clerk_or_admin(request.user)
-
-    def has_view_permission(self, request, obj=None):
-        return request.user.is_staff
-
-    def has_add_permission(self, request):
-        return self._is_billing_clerk_or_admin(request)
-
-    def has_change_permission(self, request, obj=None):
-        return self._is_billing_clerk_or_admin(request)
-
-    def has_delete_permission(self, request, obj=None):
-        return False
+    allowed_groups = (ADMIN_GROUP_NAME, BILLING_CLERK_GROUP_NAME)
 
 
-class CashierOrAdminMixin:
+class CashierOrAdminMixin(RoleBasedAdminMixin):
     """Allows Cashiers and Administrators to post payments in Django Admin.
 
     All staff can view; only cashiers or administrators can post payments.
     Editing posted payments and hard delete are never permitted.
     """
 
-    def _is_cashier_or_admin(self, request):
-        return is_cashier_or_admin(request.user)
-
-    def has_view_permission(self, request, obj=None):
-        return request.user.is_staff
-
-    def has_add_permission(self, request):
-        return self._is_cashier_or_admin(request)
+    allowed_groups = (ADMIN_GROUP_NAME, CASHIER_GROUP_NAME)
 
     def has_change_permission(self, request, obj=None):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
         return False
 
 
@@ -161,3 +148,17 @@ class IsCashierOrAdministrator(BasePermission):
 
     def has_permission(self, request, view):
         return is_cashier_or_admin(request.user)
+
+
+class IsPlumberOrAdministrator(BasePermission):
+    """DRF permission: allows access to superusers, administrators, or plumbers."""
+
+    def has_permission(self, request, view):
+        return is_plumber_or_admin(request.user)
+
+
+class IsPlumber(BasePermission):
+    """DRF permission: allows access strictly to active members of the Plumber group."""
+
+    def has_permission(self, request, view):
+        return is_plumber(request.user)

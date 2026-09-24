@@ -1,13 +1,14 @@
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, render
-from rest_framework import viewsets
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework import status, viewsets
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from .models import Bill, Payment, WaterAccount
-from .permissions import IsCashierOrAdministrator
+from .permissions import IsCashierOrAdministrator, IsPlumberOrAdministrator
 from .serializers import (
     BillSerializer,
     PaymentCreateSerializer,
@@ -21,6 +22,28 @@ from .services import PaymentService
 def smoke_test(request):
     """Protected smoke endpoint. Returns OK for authenticated staff."""
     return Response({"status": "ok"})
+
+
+@api_view(["GET"])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated, IsPlumberOrAdministrator])
+def plumber_smoke_test(request):
+    """Protected plumber API smoke endpoint requiring JWT authentication and Plumber/Admin role."""
+    return Response({"status": "ok", "role": "plumber", "user": request.user.username})
+
+
+@api_view(["POST"])
+@authentication_classes([JWTAuthentication])
+@permission_classes([IsAuthenticated, IsPlumberOrAdministrator])
+def plumber_submission_view(request):
+    """Protected plumber reading submission endpoint requiring JWT and Plumber/Admin role.
+
+    Full meter reading submission and server calculation workflow is delivered in Issue #17.
+    """
+    return Response(
+        {"status": "ok", "message": "Plumber submission access granted."},
+        status=status.HTTP_200_OK,
+    )
 
 
 @login_required

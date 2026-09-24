@@ -83,6 +83,20 @@ class CashierUserFactory(UserFactory):
         self.groups.add(group)
 
 
+class PlumberUserFactory(UserFactory):
+    is_staff = False
+
+    class Meta:
+        skip_postgeneration_save = True
+
+    @factory.post_generation
+    def set_plumber_group(self, create, extracted, **kwargs):
+        if not create:
+            return
+        group, _ = Group.objects.get_or_create(name="Plumber")
+        self.groups.add(group)
+
+
 class AuditLogFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = AuditLog

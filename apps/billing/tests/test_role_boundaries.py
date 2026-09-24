@@ -61,6 +61,12 @@ class TestRoleBoundaries:
         )
         self.cashier.groups.add(cashier_group)
 
+        plumber_group, _ = Group.objects.get_or_create(name="Plumber")
+        self.plumber = User.objects.create_user(
+            username="role_plumber", password="password123", is_staff=False
+        )
+        self.plumber.groups.add(plumber_group)
+
         self.classification = AccountClassification.objects.create(name="Residential")
         self.tariff = Tariff.objects.create(
             classification=self.classification,
@@ -346,3 +352,42 @@ class TestRoleBoundaries:
         # Posting changes to an existing payment is blocked
         resp = client.post(change_url, {"amount": "150.00"})
         assert resp.status_code == 403
+
+    # 6. Plumber Role Boundaries
+    def test_plumber_denied_admin_access(self, client):
+        """Plumber cannot access Django admin (redirects to login)."""
+        client.force_login(self.plumber)
+        response = client.get("/admin/")
+        assert response.status_code in [302, 403]
+
+    def test_plumber_cannot_access_staff_views(self, client):
+        """Plumber cannot access billing statements or payment receipts."""
+        client.force_login(self.plumber)
+        assert client.get(reverse("bill-statement", args=[1])).status_code == 403
+        assert client.get(reverse("payment-receipt", args=[1])).status_code == 403
+
+    def test_plumber_jwt_access_boundary(self, api_client):
+        """Plumber can access plumber submission endpoints via JWT; non-plumbers are rejected."""
+        # 1. Plumber obtains token and accesses plumber submission
+        token_resp = api_client.post(
+            "/api/v1/token/",
+            {"username": "role_plumber", "password": "password123"},
+            format="json",
+        )
+        assert token_resp.status_code == 200
+        plumber_token = token_resp.json()["access"]
+
+        api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {plumber_token}")
+        assert api_client.post("/api/v1/plumber/submission/").status_code == 200
+
+        # 2. Clerk obtains token and is rejected from plumber submission
+        clerk_token_resp = api_client.post(
+            "/api/v1/token/",
+            {"username": "role_clerk", "password": "password123"},
+            format="json",
+        )
+        assert clerk_token_resp.status_code == 200
+        clerk_token = clerk_token_resp.json()["access"]
+
+        api_client.credentials(HTTP_AUTHORIZATION=f"Bearer {clerk_token}")
+        assert api_client.post("/api/v1/plumber/submission/").status_code == 403
