@@ -49,9 +49,11 @@ class ExportService:
     @classmethod
     def _export(cls, *, queryset, filename: str, headers: list[str], row_extractor):
         """Generic CSV export: iterate queryset, extract rows, return CSV response."""
+
         def get_rows():
             for obj in queryset.iterator():
                 yield row_extractor(obj)
+
         return cls.create_csv_response(filename, headers, get_rows())
 
     @classmethod
