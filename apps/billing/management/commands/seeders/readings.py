@@ -26,8 +26,7 @@ def provision_readings(
     ]
 
     account_indices = {
-        acc.account_number: active_meters[acc.account_number].initial_reading
-        for acc in accounts
+        acc.account_number: active_meters[acc.account_number].initial_reading for acc in accounts
     }
 
     for p_idx, (period, rdate) in enumerate(periods):
@@ -38,9 +37,7 @@ def provision_readings(
             meter = active_meters[acc.account_number]
             prev_reading = account_indices[acc.account_number]
 
-            existing_rd = MeterReading.objects.filter(
-                account=acc, billing_period=period
-            ).first()
+            existing_rd = MeterReading.objects.filter(account=acc, billing_period=period).first()
             if existing_rd:
                 account_indices[acc.account_number] = existing_rd.current_reading
                 readings.append(existing_rd)

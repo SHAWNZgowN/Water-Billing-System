@@ -13,8 +13,10 @@ from .serializers import (
     BillSerializer,
     PaymentCreateSerializer,
     PaymentSerializer,
+    PlumberReadingResponseSerializer,
+    PlumberReadingSubmissionSerializer,
 )
-from .services import PaymentService
+from .services import MeterReadingService, PaymentService
 
 
 @api_view(["GET"])
@@ -38,12 +40,51 @@ def plumber_smoke_test(request):
 def plumber_submission_view(request):
     """Protected plumber reading submission endpoint requiring JWT and Plumber/Admin role.
 
-    Full meter reading submission and server calculation workflow is delivered in Issue #17.
+    Validates meter reading payload, executes server calculation, creates a Pending reading,
+    and returns estimated amount preview without creating an official Bill.
     """
-    return Response(
-        {"status": "ok", "message": "Plumber submission access granted."},
-        status=status.HTTP_200_OK,
+    serializer = PlumberReadingSubmissionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    validated = serializer.validated_data
+    reading, tariff, calc_result = MeterReadingService.submit_reading(
+        submitting_user=request.user,
+        account=validated["account"],
+        meter=validated["meter"],
+        billing_period=validated["billing_period"],
+        reading_date=validated["reading_date"],
+        current_reading=validated["current_reading"],
+        remarks=validated.get("remarks", ""),
+        client_submission_id=validated.get("client_submission_id"),
+        check_permission=False,  # Already enforced by DRF permission_classes
     )
+
+    response_data = {
+        "reading_id": reading.pk,
+        "id": reading.pk,
+        "status": reading.status,
+        "account_number": reading.account.account_number,
+        "meter_serial_number": reading.meter.serial_number,
+        "billing_period": reading.billing_period,
+        "reading_date": reading.reading_date,
+        "current_reading": reading.current_reading,
+        "previous_reading": reading.previous_reading,
+        "consumption": reading.consumption,
+        "is_abnormal": reading.is_abnormal,
+        "remarks": reading.remarks,
+        "tariff_id": tariff.pk,
+        "tariff_version": tariff.name,
+        "tariff": {
+            "id": tariff.pk,
+            "name": tariff.name,
+            "version": tariff.name,
+            "effective_date": tariff.effective_date,
+        },
+        "estimated_amount": calc_result["total_amount"],
+        "breakdown": calc_result.get("breakdown", []),
+    }
+    response_serializer = PlumberReadingResponseSerializer(response_data)
+    return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
 
 @login_required
