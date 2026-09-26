@@ -16,7 +16,11 @@ from .serializers import (
     PlumberReadingResponseSerializer,
     PlumberReadingSubmissionSerializer,
 )
-from .services import MeterReadingService, PaymentService
+from .services import (
+    MeterReadingService,
+    PaymentService,
+    ReadingSubmissionConflictError,
+)
 
 
 @api_view(["GET"])
@@ -43,21 +47,32 @@ def plumber_submission_view(request):
     Validates meter reading payload, executes server calculation, creates a Pending reading,
     and returns estimated amount preview without creating an official Bill.
     """
-    serializer = PlumberReadingSubmissionSerializer(data=request.data)
+    serializer = PlumberReadingSubmissionSerializer(
+        data=request.data,
+        context={"request": request},
+    )
     serializer.is_valid(raise_exception=True)
 
     validated = serializer.validated_data
-    reading, tariff, calc_result = MeterReadingService.submit_reading(
-        submitting_user=request.user,
-        account=validated["account"],
-        meter=validated["meter"],
-        billing_period=validated["billing_period"],
-        reading_date=validated["reading_date"],
-        current_reading=validated["current_reading"],
-        remarks=validated.get("remarks", ""),
-        client_submission_id=validated.get("client_submission_id"),
-        check_permission=False,  # Already enforced by DRF permission_classes
-    )
+    try:
+        result = MeterReadingService.submit_reading(
+            submitting_user=request.user,
+            account=validated["account"],
+            meter=validated["meter"],
+            billing_period=validated["billing_period"],
+            reading_date=validated["reading_date"],
+            current_reading=validated["current_reading"],
+            remarks=validated.get("remarks", ""),
+            client_submission_id=validated.get("client_submission_id"),
+            check_permission=False,  # Already enforced by DRF permission_classes
+        )
+    except ReadingSubmissionConflictError as exc:
+        return Response(exc.detail, status=status.HTTP_409_CONFLICT)
+
+    reading = result.reading
+    tariff = result.tariff
+    calc_result = result.calc_result
+    is_replay = result.is_replay
 
     response_data = {
         "reading_id": reading.pk,
@@ -82,9 +97,18 @@ def plumber_submission_view(request):
         },
         "estimated_amount": calc_result["total_amount"],
         "breakdown": calc_result.get("breakdown", []),
+        "client_submission_id": reading.client_submission_id,
+        "idempotent_replay": is_replay,
     }
     response_serializer = PlumberReadingResponseSerializer(response_data)
-    return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+    headers = {}
+    if is_replay:
+        headers["Idempotent-Replay"] = "true"
+        status_code = status.HTTP_200_OK
+    else:
+        status_code = status.HTTP_201_CREATED
+
+    return Response(response_serializer.data, status=status_code, headers=headers)
 
 
 @login_required
