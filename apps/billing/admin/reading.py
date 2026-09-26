@@ -40,6 +40,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "remarks",
         "submitting_user__username",
         "reviewed_by__username",
+        "client_submission_id",
     )
     list_select_related = (
         "account",
@@ -59,6 +60,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "consumption",
         "remarks",
         "submitting_user",
+        "client_submission_id",
         "batch",
         "is_abnormal",
         "status",

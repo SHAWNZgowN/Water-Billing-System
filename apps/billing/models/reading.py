@@ -85,6 +85,18 @@ class MeterReading(models.Model):
         blank=True,
         help_text="Source import batch if created from CSV import.",
     )
+    client_submission_id = models.UUIDField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="Client-generated unique submission UUID for idempotency.",
+    )
+    canonical_payload_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="SHA-256 hash of canonical payload for idempotency conflict detection.",
+    )
     is_abnormal = models.BooleanField(
         default=False,
         db_index=True,
@@ -126,11 +138,17 @@ class MeterReading(models.Model):
             models.Index(fields=["is_abnormal"]),
             models.Index(fields=["account", "billing_period"]),
             models.Index(fields=["batch"]),
+            models.Index(fields=["submitting_user", "client_submission_id"]),
         ]
         constraints = [
             models.UniqueConstraint(
                 fields=["account", "billing_period"],
                 name="unique_reading_per_account_period",
+            ),
+            models.UniqueConstraint(
+                fields=["submitting_user", "client_submission_id"],
+                condition=models.Q(client_submission_id__isnull=False),
+                name="unique_user_client_submission_id",
             ),
             models.CheckConstraint(
                 condition=models.Q(current_reading__gte=0),
@@ -194,6 +212,8 @@ class MeterReading(models.Model):
                     "consumption",
                     "submitting_user_id",
                     "batch_id",
+                    "client_submission_id",
+                    "canonical_payload_hash",
                     "status",
                 )
                 .first()
@@ -210,6 +230,8 @@ class MeterReading(models.Model):
                     or self.consumption != orig["consumption"]
                     or self.submitting_user_id != orig["submitting_user_id"]
                     or self.batch_id != orig["batch_id"]
+                    or self.client_submission_id != orig["client_submission_id"]
+                    or self.canonical_payload_hash != orig["canonical_payload_hash"]
                 ):
                     raise ValidationError("Original imported reading values cannot be modified.")
 

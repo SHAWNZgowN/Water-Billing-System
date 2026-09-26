@@ -3,10 +3,19 @@ from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from rest_framework import serializers
+from rest_framework import exceptions, serializers, status
 
 from ..models import Meter, MeterReading, WaterAccount
+from ..services.reading import MeterReadingService
 from ..services.tariff import TariffService
+
+
+class IdempotencyConflictException(exceptions.APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = (
+        "A submission with this client_submission_id already exists with different payload data."
+    )
+    default_code = "idempotency_conflict"
 
 
 class PlumberReadingSubmissionSerializer(serializers.Serializer):
@@ -126,16 +135,57 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
                 {"meter_serial_number": f"Meter '{meter_serial_number}' is inactive."}
             )
 
-        # 5. Duplicate account and billing-period reading
-        if MeterReading.objects.filter(account=account, billing_period=billing_period).exists():
-            raise serializers.ValidationError(
-                {
-                    "billing_period": (
-                        f"Reading for account '{account.account_number}' "
-                        f"and period '{billing_period}' already exists."
+        # Idempotency resolution: check if submitting user already processed this submission
+        submitting_user = None
+        if "request" in self.context and hasattr(self.context["request"], "user"):
+            if self.context["request"].user.is_authenticated:
+                submitting_user = self.context["request"].user
+
+        client_sub_id = attrs.get("client_submission_id")
+        existing_sub = None
+        if client_sub_id and submitting_user:
+            existing_sub = MeterReadingService.lookup_submission(submitting_user, client_sub_id)
+            if existing_sub:
+                canonical_payload = MeterReadingService.canonicalize_payload(
+                    account_number=account_number,
+                    meter_serial_number=meter_serial_number,
+                    billing_period=billing_period,
+                    reading_date=attrs["reading_date"],
+                    current_reading=current_reading,
+                    remarks=attrs.get("remarks", ""),
+                )
+                if not MeterReadingService.is_payload_equivalent(existing_sub, canonical_payload):
+                    raise IdempotencyConflictException(
+                        {
+                            "detail": (
+                                "A submission with this client_submission_id already exists "
+                                "with different payload data."
+                            ),
+                            "code": "idempotency_conflict",
+                            "client_submission_id": [
+                                "A submission with this client_submission_id already exists "
+                                "with different payload data."
+                            ],
+                        }
                     )
-                }
-            )
+
+        # 5. Duplicate account and billing-period reading
+        existing_period_reading = MeterReading.objects.filter(
+            account=account, billing_period=billing_period
+        ).first()
+        if existing_period_reading:
+            if existing_sub and existing_sub.pk == existing_period_reading.pk:
+                # Permitted: idempotent replay of the user's existing submission
+                pass
+            else:
+                raise serializers.ValidationError(
+                    {
+                        "billing_period": (
+                            f"Reading for account '{account.account_number}' "
+                            f"and period '{billing_period}' already exists."
+                        )
+                    }
+                )
 
         # 6. Previous Approved reading or meter initial reading
         prev_approved = (
@@ -199,8 +249,8 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     reading_id = serializers.IntegerField(source="id", read_only=True)
     id = serializers.IntegerField(read_only=True)
     status = serializers.CharField(read_only=True)
-    account_number = serializers.CharField(source="account.account_number", read_only=True)
-    meter_serial_number = serializers.CharField(source="meter.serial_number", read_only=True)
+    account_number = serializers.CharField(read_only=True)
+    meter_serial_number = serializers.CharField(read_only=True)
     billing_period = serializers.CharField(read_only=True)
     reading_date = serializers.DateField(read_only=True)
     current_reading = serializers.DecimalField(max_digits=10, decimal_places=3, read_only=True)
@@ -213,3 +263,25 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     tariff = PlumberTariffSummarySerializer(read_only=True)
     estimated_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     breakdown = serializers.ListField(child=serializers.DictField(), read_only=True)
+    client_submission_id = serializers.UUIDField(read_only=True, required=False, allow_null=True)
+    idempotent_replay = serializers.BooleanField(read_only=True, default=False)
+
+    def to_representation(self, instance):
+        if isinstance(instance, MeterReading):
+            instance = {
+                "reading_id": instance.pk,
+                "id": instance.pk,
+                "status": instance.status,
+                "account_number": instance.account.account_number,
+                "meter_serial_number": instance.meter.serial_number,
+                "billing_period": instance.billing_period,
+                "reading_date": instance.reading_date,
+                "current_reading": instance.current_reading,
+                "previous_reading": instance.previous_reading,
+                "consumption": instance.consumption,
+                "is_abnormal": instance.is_abnormal,
+                "remarks": instance.remarks,
+                "client_submission_id": instance.client_submission_id,
+                "idempotent_replay": getattr(instance, "idempotent_replay", False),
+            }
+        return super().to_representation(instance)
