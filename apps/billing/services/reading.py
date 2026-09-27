@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date
@@ -14,6 +15,8 @@ from django.utils import timezone
 from ..models import AuditLog, Meter, MeterReading, Tariff, WaterAccount
 from ..permissions import is_plumber_or_admin, is_supervisor_or_admin
 from .tariff import TariffService
+
+logger = logging.getLogger(__name__)
 
 
 class ReadingSubmissionConflictError(ValidationError):
@@ -55,6 +58,58 @@ class MeterReadingService:
     """Service layer for supervisor disposition (approval, holding, rejection) and audit trail."""
 
     @staticmethod
+    def compute_image_hash(image_file) -> str:
+        """Compute SHA-256 hash of an uploaded image or stored file, preserving file pointer."""
+        if not image_file:
+            return ""
+        pos = 0
+        if hasattr(image_file, "tell"):
+            try:
+                pos = image_file.tell()
+            except (OSError, ValueError):
+                pos = 0
+        if hasattr(image_file, "seek"):
+            try:
+                image_file.seek(0)
+            except (OSError, ValueError):
+                pass
+
+        hasher = hashlib.sha256()
+        try:
+            if hasattr(image_file, "chunks"):
+                for chunk in image_file.chunks():
+                    hasher.update(chunk)
+            elif hasattr(image_file, "read"):
+                while True:
+                    chunk = image_file.read(65536)
+                    if not chunk:
+                        break
+                    if isinstance(chunk, str):
+                        chunk = chunk.encode("utf-8")
+                    hasher.update(chunk)
+            elif hasattr(image_file, "open"):
+                with image_file.open("rb") as f:
+                    while True:
+                        chunk = f.read(65536)
+                        if not chunk:
+                            break
+                        hasher.update(chunk)
+        finally:
+            if hasattr(image_file, "seek"):
+                try:
+                    image_file.seek(pos)
+                except (OSError, ValueError):
+                    pass
+            from django.db.models.fields.files import FieldFile
+
+            if isinstance(image_file, FieldFile):
+                try:
+                    image_file.close()
+                except (OSError, IOError) as exc:
+                    logger.debug("Failed to close FieldFile during hash calculation: %s", exc)
+        return hasher.hexdigest()
+
+    @staticmethod
     def canonicalize_payload(
         *,
         account_number: str,
@@ -63,6 +118,7 @@ class MeterReadingService:
         reading_date: date | str,
         current_reading: Decimal | str | float,
         remarks: str = "",
+        image_hash: Optional[str] = None,
     ) -> dict:
         """Create a normalized canonical representation of a meter reading submission payload."""
         date_str = str(reading_date)
@@ -76,6 +132,7 @@ class MeterReadingService:
             "reading_date": date_str,
             "current_reading": str(quantized_reading),
             "remarks": (str(remarks) if remarks else "").strip(),
+            "image_hash": str(image_hash).strip() if image_hash else "",
         }
 
     @staticmethod
@@ -128,6 +185,20 @@ class MeterReadingService:
             return False
         if (reading.remarks or "").strip() != canonical_payload["remarks"]:
             return False
+
+        has_reading_image = bool(reading.meter_image and reading.meter_image.name)
+        payload_img_hash = canonical_payload.get("image_hash") or ""
+        has_payload_image = bool(payload_img_hash)
+        if has_reading_image != has_payload_image:
+            return False
+        if has_reading_image:
+            try:
+                reading_img_hash = cls.compute_image_hash(reading.meter_image)
+                if reading_img_hash != payload_img_hash:
+                    return False
+            except Exception:
+                return False
+
         return True
 
     @staticmethod
@@ -306,6 +377,7 @@ class MeterReadingService:
         reading_date: date,
         current_reading: Decimal,
         remarks: str = "",
+        meter_image=None,
         client_submission_id: Optional[uuid.UUID] = None,
         check_permission: bool = True,
     ) -> ReadingSubmissionResult:
@@ -321,6 +393,7 @@ class MeterReadingService:
         if check_permission and not is_plumber_or_admin(submitting_user):
             raise PermissionDenied("Only plumbers or administrators can submit meter readings.")
 
+        image_hash = cls.compute_image_hash(meter_image)
         canonical_payload = cls.canonicalize_payload(
             account_number=account.account_number,
             meter_serial_number=meter.serial_number,
@@ -328,6 +401,7 @@ class MeterReadingService:
             reading_date=reading_date,
             current_reading=current_reading,
             remarks=remarks,
+            image_hash=image_hash,
         )
         payload_hash = cls.compute_canonical_payload_hash(canonical_payload)
 
@@ -440,6 +514,7 @@ class MeterReadingService:
             previous_reading=previous_reading,
             consumption=consumption,
             remarks=remarks or "",
+            meter_image=meter_image,
             submitting_user=submitting_user,
             batch=None,
             client_submission_id=client_submission_id,
@@ -449,10 +524,46 @@ class MeterReadingService:
         )
         reading.full_clean()
 
+        saved_file_name = None
         try:
             with transaction.atomic():
                 reading.save()
+                if reading.meter_image and reading.meter_image.name:
+                    saved_file_name = reading.meter_image.name
+
+                # Audit trail
+                sub_id_str = str(client_submission_id) if client_submission_id else None
+                AuditLog.objects.create(
+                    actor=submitting_user,
+                    action="submit_reading",
+                    target_type="billing.MeterReading",
+                    target_id=reading.pk,
+                    reason=(
+                        f"Plumber API submitted reading for account "
+                        f"{account.account_number} ({billing_period})."
+                    ),
+                    new_snapshot={
+                        "account_number": account.account_number,
+                        "meter_serial_number": meter.serial_number,
+                        "billing_period": reading.billing_period,
+                        "reading_date": str(reading.reading_date),
+                        "current_reading": str(reading.current_reading),
+                        "previous_reading": str(reading.previous_reading),
+                        "consumption": str(reading.consumption),
+                        "is_abnormal": reading.is_abnormal,
+                        "status": reading.status,
+                        "client_submission_id": sub_id_str,
+                        "has_meter_image": bool(reading.meter_image),
+                    },
+                )
         except IntegrityError:
+            if saved_file_name and reading.meter_image and hasattr(reading.meter_image, "storage"):
+                try:
+                    reading.meter_image.storage.delete(saved_file_name)
+                except (OSError, IOError) as exc:
+                    logger.warning(
+                        "Failed to delete orphaned meter image %s: %s", saved_file_name, exc
+                    )
             # Race condition under concurrent requests with the same user and UUID
             if client_submission_id:
                 committed = cls.lookup_submission(submitting_user, client_submission_id)
@@ -472,31 +583,15 @@ class MeterReadingService:
                         )
                     raise ReadingSubmissionConflictError()
             raise
-
-        # Audit trail
-        sub_id_str = str(client_submission_id) if client_submission_id else None
-        AuditLog.objects.create(
-            actor=submitting_user,
-            action="submit_reading",
-            target_type="billing.MeterReading",
-            target_id=reading.pk,
-            reason=(
-                f"Plumber API submitted reading for account "
-                f"{account.account_number} ({billing_period})."
-            ),
-            new_snapshot={
-                "account_number": account.account_number,
-                "meter_serial_number": meter.serial_number,
-                "billing_period": reading.billing_period,
-                "reading_date": str(reading.reading_date),
-                "current_reading": str(reading.current_reading),
-                "previous_reading": str(reading.previous_reading),
-                "consumption": str(reading.consumption),
-                "is_abnormal": reading.is_abnormal,
-                "status": reading.status,
-                "client_submission_id": sub_id_str,
-            },
-        )
+        except Exception:
+            if saved_file_name and reading.meter_image and hasattr(reading.meter_image, "storage"):
+                try:
+                    reading.meter_image.storage.delete(saved_file_name)
+                except (OSError, IOError) as exc:
+                    logger.warning(
+                        "Failed to delete orphaned meter image %s: %s", saved_file_name, exc
+                    )
+            raise
 
         return ReadingSubmissionResult(
             reading=reading,

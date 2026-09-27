@@ -97,6 +97,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 # Meter Reading & Import Settings
 ABNORMAL_CONSUMPTION_THRESHOLD = 50.0  # Cubic meters threshold to flag abnormal consumption
 METER_READING_CSV_MAX_SIZE = 5 * 1024 * 1024  # 5 MB maximum CSV upload size
+METER_READING_IMAGE_MAX_SIZE = 5 * 1024 * 1024  # 5 MB maximum meter image upload size
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

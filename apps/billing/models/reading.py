@@ -1,11 +1,23 @@
+import os
 import re
+import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from ..validators import validate_meter_reading_image
 from .account import WaterAccount
 from .meter import Meter
+
+
+def meter_reading_image_upload_path(instance, filename: str) -> str:
+    """Generate safe, unguessable storage path ignoring client filename/traversal."""
+    ext = os.path.splitext(filename)[1].lower() if filename else ".jpg"
+    if ext not in [".jpg", ".jpeg", ".png"]:
+        ext = ".jpg"
+    unique_name = f"{uuid.uuid4().hex}{ext}"
+    return os.path.join("meter_readings", unique_name).replace("\\", "/")
 
 
 class MeterReadingQuerySet(models.QuerySet):
@@ -96,6 +108,13 @@ class MeterReading(models.Model):
         blank=True,
         default="",
         help_text="SHA-256 hash of canonical payload for idempotency conflict detection.",
+    )
+    meter_image = models.ImageField(
+        upload_to=meter_reading_image_upload_path,
+        null=True,
+        blank=True,
+        validators=[validate_meter_reading_image],
+        help_text="Optional photograph of the meter display taken during reading.",
     )
     is_abnormal = models.BooleanField(
         default=False,
@@ -214,11 +233,14 @@ class MeterReading(models.Model):
                     "batch_id",
                     "client_submission_id",
                     "canonical_payload_hash",
+                    "meter_image",
                     "status",
                 )
                 .first()
             )
             if orig:
+                current_img = self.meter_image.name if self.meter_image else ""
+                orig_img = orig.get("meter_image") or ""
                 # Disallow modifying original imported values
                 if (
                     self.account_id != orig["account_id"]
@@ -232,6 +254,7 @@ class MeterReading(models.Model):
                     or self.batch_id != orig["batch_id"]
                     or self.client_submission_id != orig["client_submission_id"]
                     or self.canonical_payload_hash != orig["canonical_payload_hash"]
+                    or current_img != orig_img
                 ):
                     raise ValidationError("Original imported reading values cannot be modified.")
 
