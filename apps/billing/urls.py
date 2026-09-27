@@ -19,6 +19,11 @@ urlpatterns = [
     path("plumber/smoke/", views.plumber_smoke_test, name="plumber-smoke"),
     path("plumber/submission/", views.plumber_submission_view, name="plumber-submission"),
     path("plumber/readings/", views.plumber_submission_view, name="plumber-readings"),
+    path(
+        "plumber/readings/<int:reading_id>/image/",
+        views.plumber_reading_image_view,
+        name="plumber-reading-image",
+    ),
     # Utility Bill & Payment Endpoints
     path("bills/<int:pk>/statement/", views.bill_statement_view, name="bill-statement"),
     path("payments/<int:pk>/receipt/", views.payment_receipt_view, name="payment-receipt"),

@@ -59,6 +59,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "previous_reading",
         "consumption",
         "remarks",
+        "meter_image",
         "submitting_user",
         "client_submission_id",
         "batch",

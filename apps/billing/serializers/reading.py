@@ -8,6 +8,7 @@ from rest_framework import exceptions, serializers, status
 from ..models import Meter, MeterReading, WaterAccount
 from ..services.reading import MeterReadingService
 from ..services.tariff import TariffService
+from ..validators import validate_meter_reading_image
 
 
 class IdempotencyConflictException(exceptions.APIException):
@@ -53,6 +54,13 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
         default="",
         help_text="Optional field notes or physical conditions.",
     )
+    meter_image = serializers.ImageField(
+        required=False,
+        allow_null=True,
+        default=None,
+        validators=[validate_meter_reading_image],
+        help_text="Optional photograph of the meter display taken during reading.",
+    )
     client_submission_id = serializers.UUIDField(
         required=True,
         help_text="Client-generated unique submission UUID.",
@@ -64,6 +72,9 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
             mutable_data = data.copy()
         else:
             mutable_data = dict(data)
+
+        if mutable_data.get("meter_image") == "":
+            mutable_data.pop("meter_image", None)
 
         if "client_submission_id" not in mutable_data:
             if "client_submission_uuid" in mutable_data:
@@ -146,6 +157,7 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
         if client_sub_id and submitting_user:
             existing_sub = MeterReadingService.lookup_submission(submitting_user, client_sub_id)
             if existing_sub:
+                image_hash = MeterReadingService.compute_image_hash(attrs.get("meter_image"))
                 canonical_payload = MeterReadingService.canonicalize_payload(
                     account_number=account_number,
                     meter_serial_number=meter_serial_number,
@@ -153,6 +165,7 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
                     reading_date=attrs["reading_date"],
                     current_reading=current_reading,
                     remarks=attrs.get("remarks", ""),
+                    image_hash=image_hash,
                 )
                 if not MeterReadingService.is_payload_equivalent(existing_sub, canonical_payload):
                     raise IdempotencyConflictException(
@@ -265,6 +278,14 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     breakdown = serializers.ListField(child=serializers.DictField(), read_only=True)
     client_submission_id = serializers.UUIDField(read_only=True, required=False, allow_null=True)
     idempotent_replay = serializers.BooleanField(read_only=True, default=False)
+    meter_image = serializers.SerializerMethodField(read_only=True)
+
+    def get_meter_image(self, obj):
+        if isinstance(obj, dict):
+            return obj.get("meter_image")
+        if hasattr(obj, "meter_image") and obj.meter_image:
+            return obj.meter_image.url
+        return None
 
     def to_representation(self, instance):
         if isinstance(instance, MeterReading):
@@ -281,6 +302,7 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
                 "consumption": instance.consumption,
                 "is_abnormal": instance.is_abnormal,
                 "remarks": instance.remarks,
+                "meter_image": instance.meter_image.url if instance.meter_image else None,
                 "client_submission_id": instance.client_submission_id,
                 "idempotent_replay": getattr(instance, "idempotent_replay", False),
             }
