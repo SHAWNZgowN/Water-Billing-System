@@ -5,7 +5,8 @@ from django.contrib.admin import helpers
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpResponseRedirect
 from django.template.response import TemplateResponse
-from django.urls import path
+from django.urls import path, reverse
+from django.utils.html import format_html
 
 from ..forms import RejectReadingsForm
 from ..models import MeterReading
@@ -29,6 +30,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "consumption",
         "is_abnormal",
         "status",
+        "has_image",
         "submitting_user",
         "reviewed_by",
     )
@@ -50,7 +52,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "reviewed_by",
         "batch",
     )
-    readonly_fields = (
+    fields = (
         "account",
         "meter",
         "billing_period",
@@ -59,7 +61,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "previous_reading",
         "consumption",
         "remarks",
-        "meter_image",
+        "meter_image_display",
         "submitting_user",
         "client_submission_id",
         "batch",
@@ -71,8 +73,42 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+    readonly_fields = fields
     ordering = ("-reading_date", "account__account_number")
     date_hierarchy = "reading_date"
+
+    @admin.display(description="Image", boolean=True)
+    def has_image(self, obj):
+        return bool(obj.meter_image and obj.meter_image.name)
+
+    @admin.display(description="Meter Image")
+    def meter_image_display(self, obj):
+        """Securely display meter image preview and inspection link in admin change form.
+
+        Only accessible by authenticated staff; links directly to the permission-checked
+        streaming view rather than public media URLs.
+        """
+        if not obj or not obj.pk or not obj.meter_image:
+            return "No meter image uploaded."
+
+        url = reverse("plumber-reading-image", kwargs={"reading_id": obj.pk})
+        img_style = (
+            "max-height: 250px; max-width: 400px; border-radius: 4px; "
+            "border: 1px solid #ccc; display: block; margin-bottom: 6px;"
+        )
+        return format_html(
+            '<div style="margin-top: 4px;">'
+            '<a href="{url}" target="_blank" rel="noopener noreferrer">'
+            '<img src="{url}" alt="Meter Reading Display" style="{style}" />'
+            "Inspect Meter Image"
+            "</a>"
+            "</div>",
+            url=url,
+            style=img_style,
+        )
+
+    meter_image = meter_image_display
+
     actions = [
         "approve_selected_readings",
         "hold_selected_readings",

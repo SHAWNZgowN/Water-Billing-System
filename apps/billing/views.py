@@ -18,7 +18,12 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from .models import Bill, MeterReading, Payment, WaterAccount
-from .permissions import IsCashierOrAdministrator, IsPlumberOrAdministrator
+from .permissions import (
+    IsCashierOrAdministrator,
+    IsPlumberOrAdministrator,
+    is_plumber,
+    is_supervisor_or_admin,
+)
 from .serializers import (
     BillSerializer,
     PaymentCreateSerializer,
@@ -141,12 +146,8 @@ def plumber_reading_image_view(request, reading_id):
         pk=reading_id,
     )
     user = request.user
-    is_admin_or_super = (
-        user.is_superuser or user.groups.filter(name__in=["Administrator", "Supervisor"]).exists()
-    )
-    is_submitter_plumber = (
-        reading.submitting_user_id == user.id and user.groups.filter(name="Plumber").exists()
-    )
+    is_admin_or_super = is_supervisor_or_admin(user)
+    is_submitter_plumber = reading.submitting_user_id == user.id and is_plumber(user)
     if not (is_admin_or_super or is_submitter_plumber):
         raise PermissionDenied("You do not have permission to view this meter reading image.")
 
