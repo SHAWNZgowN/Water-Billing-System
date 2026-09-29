@@ -11,11 +11,16 @@ from rest_framework.decorators import (
     authentication_classes,
     parser_classes,
     permission_classes,
+    throttle_classes,
 )
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.views import (
+    TokenObtainPairView,
+    TokenRefreshView,
+)
 
 from .models import Bill, MeterReading, Payment, WaterAccount
 from .permissions import (
@@ -36,6 +41,19 @@ from .services import (
     PaymentService,
     ReadingSubmissionConflictError,
 )
+from .throttling import AuthTokenRateThrottle, PlumberSubmissionRateThrottle
+
+
+class ThrottledTokenObtainPairView(TokenObtainPairView):
+    """JWT login endpoint protected by IP rate throttling."""
+
+    throttle_classes = [AuthTokenRateThrottle]
+
+
+class ThrottledTokenRefreshView(TokenRefreshView):
+    """JWT token refresh endpoint protected by IP rate throttling."""
+
+    throttle_classes = [AuthTokenRateThrottle]
 
 
 @api_view(["GET"])
@@ -56,6 +74,7 @@ def plumber_smoke_test(request):
 @api_view(["POST"])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAuthenticated, IsPlumberOrAdministrator])
+@throttle_classes([PlumberSubmissionRateThrottle])
 @parser_classes([MultiPartParser, FormParser, JSONParser])
 def plumber_submission_view(request):
     """Protected plumber reading submission endpoint requiring JWT and Plumber/Admin role.

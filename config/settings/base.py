@@ -109,6 +109,13 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "DEFAULT_THROTTLE_CLASSES": [],
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_token": "20/minute",  # nosec B105
+        "plumber_submission": "120/hour",  # Field reading throttle per authenticated plumber
+        "anon": "100/day",
+        "user": "1000/day",
+    },
     "DEFAULT_PAGINATION_CLASS": None,
     "PAGE_SIZE": None,
 }
@@ -116,6 +123,9 @@ REST_FRAMEWORK = {
 # SimpleJWT Configuration for Mobile Plumber API
 # Note: DEFAULT_AUTHENTICATION_CLASSES remains SessionAuthentication for Admin/browser flows.
 # Plumber API endpoints explicitly declare JWTAuthentication.
+# Explicit Token Lifetimes:
+# - ACCESS_TOKEN_LIFETIME: 60 minutes (1 hour mobile active field session)
+# - REFRESH_TOKEN_LIFETIME: 7 days (weekly mobile re-authentication window)
 # SIGNING_KEY dynamically inherits settings.SECRET_KEY without hardcoded secrets.
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
