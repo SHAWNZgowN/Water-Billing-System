@@ -290,7 +290,7 @@ python manage.py check --deploy --settings=config.settings.production
 ```bash
 pytest --cov=apps --cov-report=term-missing
 ```
-*Expected: 388 passed, overall coverage >= 80% (baseline: 97%).*
+*Expected: 505 passed, overall coverage >= 80% (baseline: 97%).*
 
 ### 6. Security Static Analysis (Bandit)
 ```bash

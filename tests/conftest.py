@@ -56,3 +56,13 @@ def api_client():
 def authenticated_api_client(api_client, staff_user):
     api_client.force_authenticate(user=staff_user)
     return api_client
+
+
+@pytest.fixture(autouse=True)
+def clear_cache_between_tests():
+    """Ensure in-memory cache and throttle state is reset before and after every test."""
+    from django.core.cache import cache
+
+    cache.clear()
+    yield
+    cache.clear()

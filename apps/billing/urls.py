@@ -1,9 +1,5 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
-)
 
 from . import views
 
@@ -13,8 +9,8 @@ router.register(r"payments", views.PaymentViewSet, basename="payment")
 urlpatterns = [
     path("", views.smoke_test, name="api-smoke"),
     # JWT Authentication Endpoints
-    path("token/", TokenObtainPairView.as_view(), name="token-obtain-pair"),
-    path("token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+    path("token/", views.ThrottledTokenObtainPairView.as_view(), name="token-obtain-pair"),
+    path("token/refresh/", views.ThrottledTokenRefreshView.as_view(), name="token-refresh"),
     # Plumber Endpoints
     path("plumber/smoke/", views.plumber_smoke_test, name="plumber-smoke"),
     path("plumber/submission/", views.plumber_submission_view, name="plumber-submission"),
