@@ -45,18 +45,16 @@ class PaymentViewSet(viewsets.ModelViewSet):
         return PaymentSerializer
 
     def perform_create(self, serializer):
-        bill = serializer.validated_data["bill"]
-        amount = serializer.validated_data["amount"]
-        receipt_number = serializer.validated_data["receipt_number"]
-        payment_date = serializer.validated_data.get("payment_date")
-        remarks = serializer.validated_data.get("remarks", "")
+        validated_data = serializer.validated_data
+        # Group required service inputs as a single payload clump so a
+        # service-signature change touches one mapping, not every call site.
+        required_keys = ("bill", "amount", "receipt_number")
+        required_payload = {k: validated_data[k] for k in required_keys}
         payment = PaymentService.post_payment(
-            bill=bill,
-            amount=amount,
-            receipt_number=receipt_number,
+            **required_payload,
             user=self.request.user,
-            payment_date=payment_date,
-            remarks=remarks,
+            payment_date=validated_data.get("payment_date"),
+            remarks=validated_data.get("remarks", ""),
         )
         serializer.instance = payment
 

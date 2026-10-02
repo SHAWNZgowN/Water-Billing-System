@@ -1,4 +1,4 @@
-import os
+import mimetypes
 
 from django.core.exceptions import PermissionDenied
 from django.http import FileResponse
@@ -64,10 +64,17 @@ def plumber_smoke_test(request):
 @throttle_classes([PlumberSubmissionRateThrottle])
 @parser_classes([MultiPartParser, FormParser, JSONParser])
 def plumber_submission_view(request):
-    """Protected plumber reading submission endpoint requiring JWT and Plumber/Admin role.
+    """Submit a meter reading and return an estimated-amount preview.
 
-    Validates meter reading payload, executes server calculation, creates a Pending reading,
-    and returns estimated amount preview without creating an official Bill.
+    Authentication: JWT required.
+    Permissions: Plumber or Administrator role (see ``IsPlumberOrAdministrator``).
+    Throttling: ``PlumberSubmissionRateThrottle`` applies per plumber/IP.
+    Idempotency: when ``client_submission_id`` repeats an earlier payload the
+        original reading is replayed with header ``Idempotent-Replay: true``
+        and status 200; conflicting payloads return 409.
+    Status codes: 201 on first creation, 200 on idempotent replay,
+        400 on validation errors, 401/403 on auth failures, 409 on
+        ``ReadingSubmissionConflictError``, 429 when throttled.
     """
     serializer = PlumberReadingSubmissionSerializer(
         data=request.data,
@@ -92,41 +99,11 @@ def plumber_submission_view(request):
     except ReadingSubmissionConflictError as exc:
         return Response(exc.detail, status=status.HTTP_409_CONFLICT)
 
-    reading = result.reading
-    tariff = result.tariff
-    calc_result = result.calc_result
-    is_replay = result.is_replay
-
-    response_data = {
-        "reading_id": reading.pk,
-        "id": reading.pk,
-        "status": reading.status,
-        "account_number": reading.account.account_number,
-        "meter_serial_number": reading.meter.serial_number,
-        "billing_period": reading.billing_period,
-        "reading_date": reading.reading_date,
-        "current_reading": reading.current_reading,
-        "previous_reading": reading.previous_reading,
-        "consumption": reading.consumption,
-        "is_abnormal": reading.is_abnormal,
-        "remarks": reading.remarks,
-        "tariff_id": tariff.pk,
-        "tariff_version": tariff.name,
-        "tariff": {
-            "id": tariff.pk,
-            "name": tariff.name,
-            "version": tariff.name,
-            "effective_date": tariff.effective_date,
-        },
-        "estimated_amount": calc_result["total_amount"],
-        "breakdown": calc_result.get("breakdown", []),
-        "client_submission_id": reading.client_submission_id,
-        "idempotent_replay": is_replay,
-        "meter_image": reading.meter_image.url if reading.meter_image else None,
-    }
-    response_serializer = PlumberReadingResponseSerializer(response_data)
+    # Serializer is model-driven: it unpacks the service-layer result object
+    # (reading + tariff + calculation + replay flag) into the response shape.
+    response_serializer = PlumberReadingResponseSerializer(result)
     headers = {}
-    if is_replay:
+    if result.is_replay:
         headers["Idempotent-Replay"] = "true"
         status_code = status.HTTP_200_OK
     else:
@@ -164,10 +141,9 @@ def plumber_reading_image_view(request, reading_id):
         )
 
     try:
-        content_type = "image/jpeg"
-        ext = os.path.splitext(reading.meter_image.name)[1].lower()
-        if ext == ".png":
-            content_type = "image/png"
+        content_type, _encoding = mimetypes.guess_type(reading.meter_image.name)
+        if not content_type:
+            content_type = "image/jpeg"
 
         file_handle = reading.meter_image.open("rb")
         response = FileResponse(file_handle, content_type=content_type)
