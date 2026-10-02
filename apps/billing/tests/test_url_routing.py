@@ -1,6 +1,8 @@
+import pytest
 from django.urls import reverse
 
 
+@pytest.mark.django_db
 class TestUrlRouting:
     """Route names and paths must be unchanged after regrouping the views package."""
 

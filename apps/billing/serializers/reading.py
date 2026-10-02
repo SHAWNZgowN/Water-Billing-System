@@ -257,6 +257,13 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     """Sanitized response serializer for plumber reading submission preview.
 
     Exposes calculation preview without customer PII or account balances.
+
+    Accepts a ``ReadingSubmissionResult`` service object (model-driven) or a
+    plain dict. When given the service result, response fields are derived
+    from ``result.reading``, ``result.tariff``, ``result.calc_result``, and
+    ``result.is_replay`` so views stay thin. ``tariff`` / ``calc_result`` /
+    ``is_replay`` may also be supplied via serializer ``context`` when the
+    caller only has a ``MeterReading`` instance.
     """
 
     reading_id = serializers.IntegerField(source="id", read_only=True)
@@ -288,22 +295,53 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
         return None
 
     def to_representation(self, instance):
-        if isinstance(instance, MeterReading):
+        reading = instance
+        tariff = self.context.get("tariff")
+        calc_result = self.context.get("calc_result") or {}
+        is_replay = self.context.get("is_replay", False)
+
+        # Unpack service-layer result object (duck-typed to avoid import cycle).
+        if (
+            hasattr(instance, "reading")
+            and hasattr(instance, "tariff")
+            and hasattr(instance, "calc_result")
+        ):
+            reading = instance.reading
+            tariff = getattr(instance, "tariff", tariff)
+            calc_result = getattr(instance, "calc_result", calc_result) or {}
+            is_replay = getattr(instance, "is_replay", is_replay)
+
+        if isinstance(reading, MeterReading):
+            calc_result = calc_result or {}
             instance = {
-                "reading_id": instance.pk,
-                "id": instance.pk,
-                "status": instance.status,
-                "account_number": instance.account.account_number,
-                "meter_serial_number": instance.meter.serial_number,
-                "billing_period": instance.billing_period,
-                "reading_date": instance.reading_date,
-                "current_reading": instance.current_reading,
-                "previous_reading": instance.previous_reading,
-                "consumption": instance.consumption,
-                "is_abnormal": instance.is_abnormal,
-                "remarks": instance.remarks,
-                "meter_image": instance.meter_image.url if instance.meter_image else None,
-                "client_submission_id": instance.client_submission_id,
-                "idempotent_replay": getattr(instance, "idempotent_replay", False),
+                "reading_id": reading.pk,
+                "id": reading.pk,
+                "status": reading.status,
+                "account_number": reading.account.account_number,
+                "meter_serial_number": reading.meter.serial_number,
+                "billing_period": reading.billing_period,
+                "reading_date": reading.reading_date,
+                "current_reading": reading.current_reading,
+                "previous_reading": reading.previous_reading,
+                "consumption": reading.consumption,
+                "is_abnormal": reading.is_abnormal,
+                "remarks": reading.remarks,
+                "tariff_id": tariff.pk if tariff is not None else None,
+                "tariff_version": tariff.name if tariff is not None else None,
+                "tariff": (
+                    {
+                        "id": tariff.pk,
+                        "name": tariff.name,
+                        "version": tariff.name,
+                        "effective_date": tariff.effective_date,
+                    }
+                    if tariff is not None
+                    else None
+                ),
+                "estimated_amount": calc_result.get("total_amount"),
+                "breakdown": calc_result.get("breakdown", []),
+                "meter_image": reading.meter_image.url if reading.meter_image else None,
+                "client_submission_id": reading.client_submission_id,
+                "idempotent_replay": is_replay,
             }
         return super().to_representation(instance)
