@@ -371,8 +371,10 @@ class MeterReadingService:
         cls,
         *,
         submitting_user,
-        account: WaterAccount,
-        meter: Meter,
+        account: Optional[WaterAccount] = None,
+        meter: Optional[Meter] = None,
+        account_number: Optional[str] = None,
+        meter_serial_number: Optional[str] = None,
         billing_period: str,
         reading_date: date,
         current_reading: Decimal,
@@ -383,6 +385,15 @@ class MeterReadingService:
     ) -> ReadingSubmissionResult:
         """Submit a plumber meter reading with server-calculated consumption and charges preview.
 
+        Sole owner of stateful submission policy (service-layer pattern):
+        account/meter resolution and eligibility, account-period uniqueness,
+        idempotency comparison, previous Approved selection, consumption,
+        tariff coverage, and preview calculation.
+
+        Accepts either model instances (service seam) or request-field
+        identifiers (HTTP seam). Resolution errors remain attributable to
+        ``account_number`` / ``meter_serial_number`` request fields.
+
         Idempotent and retry-safe:
         - If client_submission_id was already processed for this user with equivalent payload,
           returns original reading preview without creating duplicate MeterReading.
@@ -392,6 +403,33 @@ class MeterReadingService:
         """
         if check_permission and not is_plumber_or_admin(submitting_user):
             raise PermissionDenied("Only plumbers or administrators can submit meter readings.")
+
+        # Stateful resolution owned here so the DRF serializer stays
+        # transport-only (parsing + primitive validation + image checks).
+        if account is None:
+            resolved_number = str(account_number).strip() if account_number else ""
+            if not resolved_number:
+                raise ValidationError({"account_number": "Account number is required."})
+            try:
+                account = WaterAccount.objects.select_related(
+                    "classification", "customer"
+                ).get(account_number=resolved_number)
+            except WaterAccount.DoesNotExist:
+                raise ValidationError(
+                    {"account_number": f"Account '{resolved_number}' not found."}
+                )
+        if meter is None:
+            resolved_serial = str(meter_serial_number).strip() if meter_serial_number else ""
+            if not resolved_serial:
+                raise ValidationError({"meter_serial_number": "Meter serial number is required."})
+            try:
+                meter = Meter.objects.select_related("account").get(
+                    serial_number=resolved_serial
+                )
+            except Meter.DoesNotExist:
+                raise ValidationError(
+                    {"meter_serial_number": f"Meter '{resolved_serial}' not found."}
+                )
 
         image_hash = cls.compute_image_hash(meter_image)
         canonical_payload = cls.canonicalize_payload(
@@ -426,7 +464,7 @@ class MeterReadingService:
         if meter.account_id != account.id:
             raise ValidationError(
                 {
-                    "meter": (
+                    "meter_serial_number": (
                         f"Meter '{meter.serial_number}' does not belong "
                         f"to account '{account.account_number}'."
                     )
@@ -435,7 +473,9 @@ class MeterReadingService:
 
         # Ensure meter is active
         if not meter.is_active:
-            raise ValidationError({"meter": f"Meter '{meter.serial_number}' is inactive."})
+            raise ValidationError(
+                {"meter_serial_number": f"Meter '{meter.serial_number}' is inactive."}
+            )
 
         # Ensure duplicate account and billing period does not exist
         if MeterReading.objects.filter(account=account, billing_period=billing_period).exists():
@@ -501,7 +541,13 @@ class MeterReadingService:
         is_abnormal = consumption > abnormal_threshold
 
         # Tariff resolution and charge calculation preview (no Bill created!)
-        tariff = TariffService.get_tariff_for_period(account.classification, billing_period)
+        try:
+            tariff = TariffService.get_tariff_for_period(account.classification, billing_period)
+        except ValidationError as exc:
+            if hasattr(exc, "message_dict"):
+                raise
+            msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
+            raise ValidationError({"billing_period": msg})
         calc_result = TariffService.calculate_bill_amount(tariff, consumption)
 
         # Create Pending MeterReading with client_submission_id and payload hash

@@ -1,6 +1,7 @@
 import mimetypes
 
 from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status
@@ -86,8 +87,8 @@ def plumber_submission_view(request):
     try:
         result = MeterReadingService.submit_reading(
             submitting_user=request.user,
-            account=validated["account"],
-            meter=validated["meter"],
+            account_number=validated["account_number"],
+            meter_serial_number=validated["meter_serial_number"],
             billing_period=validated["billing_period"],
             reading_date=validated["reading_date"],
             current_reading=validated["current_reading"],
@@ -98,6 +99,21 @@ def plumber_submission_view(request):
         )
     except ReadingSubmissionConflictError as exc:
         return Response(exc.detail, status=status.HTTP_409_CONFLICT)
+    except DjangoValidationError as exc:
+        # Translate domain validation failures into the existing
+        # field-specific 400 response shape at the HTTP entry point.
+        if hasattr(exc, "message_dict"):
+            detail = dict(exc.message_dict)
+            # Keep account/meter errors attributable to request fields
+            # (model clean uses "meter" for belonging).
+            if "meter" in detail and "meter_serial_number" not in detail:
+                detail["meter_serial_number"] = detail.pop("meter")
+        else:
+            messages = (
+                exc.messages if hasattr(exc, "messages") and exc.messages else [str(exc)]
+            )
+            detail = {"non_field_errors": messages}
+        return Response(detail, status=status.HTTP_400_BAD_REQUEST)
 
     # Serializer is model-driven: it unpacks the service-layer result object
     # (reading + tariff + calculation + replay flag) into the response shape.

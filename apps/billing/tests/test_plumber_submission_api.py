@@ -533,6 +533,33 @@ class TestPlumberMeterReadingSubmissionAPI:
         assert orig_reading.current_reading == Decimal("20.000")
         assert orig_reading.reading_date == date(2026, 1, 15)
 
+    def test_missing_tariff_for_period_rejected(self, plumber_client):
+        """Submission for a billing period with no applicable tariff returns 400 with billing_period error.
+
+        Closes #32 – testing gap identified during verification of #30.
+        The service wraps TariffService.get_tariff_for_period and re-raises
+        any ValidationError under the billing_period key (reading.py:543–550).
+        """
+        classification = AccountClassificationFactory(name="Unrated Class")
+        account = WaterAccountFactory(
+            account_number="ACC-NOTARIFF-001", classification=classification
+        )
+        meter = MeterFactory(
+            serial_number="MTR-NOTARIFF-001", account=account, is_active=True
+        )
+
+        payload = {
+            "account_number": account.account_number,
+            "meter_serial_number": meter.serial_number,
+            "billing_period": "2026-01",
+            "reading_date": "2026-01-15",
+            "current_reading": "20.000",
+            "client_submission_id": str(uuid.uuid4()),
+        }
+        resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
+        assert resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert "billing_period" in resp.json()
+
     def test_administrator_can_submit_reading(self, admin_client, billing_setup):
         """Administrators are permitted to submit readings for operational support."""
         account = billing_setup["account"]
