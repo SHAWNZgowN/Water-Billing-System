@@ -2,19 +2,9 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from rest_framework import exceptions, serializers, status
+from rest_framework import serializers
 
 from ..validators import validate_meter_reading_image
-
-
-class IdempotencyConflictException(exceptions.APIException):
-    """Legacy transport-level conflict; service now owns idempotency via ReadingSubmissionConflictError."""
-
-    status_code = status.HTTP_409_CONFLICT
-    default_detail = (
-        "A submission with this client_submission_id already exists with different payload data."
-    )
-    default_code = "idempotency_conflict"
 
 
 class PlumberReadingSubmissionSerializer(serializers.Serializer):
@@ -107,7 +97,8 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
 
         Stateful submission policy (account/meter resolution and eligibility,
         uniqueness, idempotency, previous Approved selection, consumption,
-        tariff coverage) is owned solely by ``MeterReadingService.submit_reading``.
+        tariff coverage) is owned solely by
+        ``ReadingSubmissionService.submit_reading``.
         This serializer stays transport-only: field parsing, UUID alias
         normalization, primitive validation, and image type/size checks.
         """
@@ -133,8 +124,7 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     ``result.calc_result``, and ``result.is_replay`` so views stay thin.
     """
 
-    reading_id = serializers.IntegerField(source="id", read_only=True)
-    id = serializers.IntegerField(read_only=True)
+    reading_id = serializers.IntegerField(read_only=True)
     status = serializers.CharField(read_only=True)
     account_number = serializers.CharField(read_only=True)
     meter_serial_number = serializers.CharField(read_only=True)
@@ -145,8 +135,6 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     consumption = serializers.DecimalField(max_digits=10, decimal_places=3, read_only=True)
     is_abnormal = serializers.BooleanField(read_only=True)
     remarks = serializers.CharField(read_only=True)
-    tariff_id = serializers.IntegerField(read_only=True)
-    tariff_version = serializers.CharField(read_only=True)
     tariff = PlumberTariffSummarySerializer(read_only=True)
     estimated_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     breakdown = serializers.ListField(child=serializers.DictField(), read_only=True)
@@ -169,7 +157,6 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
 
         instance_dict = {
             "reading_id": reading.pk,
-            "id": reading.pk,
             "status": reading.status,
             "account_number": reading.account.account_number,
             "meter_serial_number": reading.meter.serial_number,
@@ -180,8 +167,6 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
             "consumption": reading.consumption,
             "is_abnormal": reading.is_abnormal,
             "remarks": reading.remarks,
-            "tariff_id": tariff.pk if tariff is not None else None,
-            "tariff_version": tariff.name if tariff is not None else None,
             "tariff": (
                 {
                     "id": tariff.pk,
