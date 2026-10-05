@@ -9,8 +9,8 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.billing.models import AuditLog, MeterReading
-from apps.billing.services.reading import (
-    MeterReadingService,
+from apps.billing.services.reading_submission import (
+    ReadingSubmissionService,
 )
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
@@ -177,7 +177,7 @@ class TestPlumberIdempotentSubmission:
         resp1 = plumber_client.post(reverse("plumber-submission"), payload, format="json")
         assert resp1.status_code == status.HTTP_201_CREATED
         data1 = resp1.json()
-        reading_id = data1.get("reading_id") or data1.get("id")
+        reading_id = data1["reading_id"]
 
         initial_count = MeterReading.objects.count()
         assert initial_count == 1
@@ -188,7 +188,7 @@ class TestPlumberIdempotentSubmission:
         assert resp2.get("Idempotent-Replay") == "true"
 
         data2 = resp2.json()
-        assert (data2.get("reading_id") or data2.get("id")) == reading_id
+        assert data2["reading_id"] == reading_id
         assert data2.get("idempotent_replay") is True
         assert Decimal(data2["consumption"]) == Decimal("15.000")
         assert Decimal(data2["estimated_amount"]) == Decimal("325.00")
@@ -497,7 +497,7 @@ class TestPlumberIdempotentSubmission:
         monkeypatch.setattr(AuditLog.objects, "create", fail_audit)
 
         with pytest.raises(RuntimeError):
-            MeterReadingService.submit_reading(
+            ReadingSubmissionService.submit_reading(
                 submitting_user=PlumberUserFactory(),
                 account=account,
                 meter=meter,
@@ -539,7 +539,7 @@ class TestPlumberIdempotentSubmission:
             status=MeterReading.Status.PENDING,
         )
 
-        orig_lookup = MeterReadingService.lookup_submission
+        orig_lookup = ReadingSubmissionService.lookup_submission
         calls = {"count": 0}
 
         def race_lookup(user, uid):
@@ -548,7 +548,7 @@ class TestPlumberIdempotentSubmission:
                 return None  # First lookup misses (pre-check race)
             return orig_lookup(user, uid)  # Second lookup recovers committed row
 
-        monkeypatch.setattr(MeterReadingService, "lookup_submission", race_lookup)
+        monkeypatch.setattr(ReadingSubmissionService, "lookup_submission", race_lookup)
 
         def failing_save(self_reading, *args, **kwargs):
             raise IntegrityError(
@@ -558,7 +558,7 @@ class TestPlumberIdempotentSubmission:
 
         monkeypatch.setattr(MeterReading, "save", failing_save)
 
-        result = MeterReadingService.submit_reading(
+        result = ReadingSubmissionService.submit_reading(
             submitting_user=plumber,
             account=account,
             meter=meter,

@@ -137,8 +137,8 @@ class TestPlumberMeterReadingSubmissionAPI:
         data = response.json()
 
         # Check returned identifiers and status
-        assert "reading_id" in data or "id" in data
-        reading_id = data.get("reading_id") or data.get("id")
+        assert "reading_id" in data
+        reading_id = data["reading_id"]
         assert data["status"] == "pending"
         assert Decimal(data["previous_reading"]) == Decimal("10.000")
         assert Decimal(data["consumption"]) == Decimal("15.000")
@@ -146,7 +146,7 @@ class TestPlumberMeterReadingSubmissionAPI:
         # Check tariff information and estimated amount
         # Base: 50.00, Tier 1 (10 m3 * 15.00), Tier 2 (5 m3 * 25.00) => Total: 325.00
         assert Decimal(data["estimated_amount"]) == Decimal("325.00")
-        assert data.get("tariff_id") == tariff.pk or data.get("tariff", {}).get("id") == tariff.pk
+        assert data.get("tariff", {}).get("id") == tariff.pk
 
         # Verify exactly one MeterReading created linked to submitting plumber
         reading = MeterReading.objects.get(pk=reading_id)
@@ -259,7 +259,7 @@ class TestPlumberMeterReadingSubmissionAPI:
         }
         resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
         assert resp.status_code == status.HTTP_201_CREATED
-        reading_id = resp.json().get("reading_id") or resp.json().get("id")
+        reading_id = resp.json()["reading_id"]
         reading = MeterReading.objects.get(pk=reading_id)
         assert reading.remarks == ""
 
@@ -496,7 +496,7 @@ class TestPlumberMeterReadingSubmissionAPI:
         assert data["is_abnormal"] is True
         assert data["status"] == "pending"
 
-        reading_id = data.get("reading_id") or data.get("id")
+        reading_id = data["reading_id"]
         reading = MeterReading.objects.get(pk=reading_id)
         assert reading.is_abnormal is True
         assert reading.status == MeterReading.Status.PENDING
@@ -656,7 +656,7 @@ class TestPlumberMeterReadingSubmissionAPI:
         }
         resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
         assert resp.status_code == status.HTTP_201_CREATED
-        reading_id = resp.json().get("reading_id") or resp.json().get("id")
+        reading_id = resp.json()["reading_id"]
 
         audit = AuditLog.objects.filter(
             action="submit_reading",
@@ -667,7 +667,7 @@ class TestPlumberMeterReadingSubmissionAPI:
 
     def test_created_reading_visible_to_supervisor_workflow(self, plumber_client, billing_setup):
         """Created reading is visible in Pending queue and can be approved by supervisor."""
-        from apps.billing.services import MeterReadingService
+        from apps.billing.services import ReadingReviewService
 
         account = billing_setup["account"]
         meter = billing_setup["meter"]
@@ -682,7 +682,7 @@ class TestPlumberMeterReadingSubmissionAPI:
         }
         resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
         assert resp.status_code == status.HTTP_201_CREATED
-        reading_id = resp.json().get("reading_id") or resp.json().get("id")
+        reading_id = resp.json()["reading_id"]
 
         pending_readings = MeterReading.objects.pending()
         assert pending_readings.filter(pk=reading_id).exists()
@@ -690,6 +690,6 @@ class TestPlumberMeterReadingSubmissionAPI:
         # Supervisor can disposition the reading
         supervisor = SupervisorUserFactory()
         reading = MeterReading.objects.get(pk=reading_id)
-        approved = MeterReadingService.approve_reading(reading=reading, supervisor=supervisor)
+        approved = ReadingReviewService.approve_reading(reading=reading, supervisor=supervisor)
         assert approved.status == MeterReading.Status.APPROVED
         assert approved.reviewed_by == supervisor
