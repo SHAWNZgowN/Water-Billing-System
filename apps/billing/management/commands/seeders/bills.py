@@ -50,7 +50,7 @@ def provision_bills(
 
         reading = approved_readings[(acc.account_number, period)]
         tariff = TariffService.get_tariff_for_period(acc.classification, period)
-        calc_result = TariffService.calculate_bill_amount(tariff, reading.consumption)
+        calc_result = tariff.calculate_charges(reading.consumption)
 
         bill_number = f"BIL-{period.replace('-', '')}-{acc.account_number}"
         bill = Bill.objects.create(

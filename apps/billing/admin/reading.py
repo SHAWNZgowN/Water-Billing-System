@@ -11,7 +11,8 @@ from django.utils.html import format_html
 from ..forms import RejectReadingsForm
 from ..models import MeterReading
 from ..permissions import SupervisorOrAdminMixin, is_billing_clerk_or_admin
-from ..services import BillingService, ExportService, ReadingReviewService
+from ..reports import ExportService
+from ..services import BillingService, ReadingReviewService
 
 logger = logging.getLogger(__name__)
 

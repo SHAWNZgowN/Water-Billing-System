@@ -10,7 +10,8 @@ from django.utils.html import format_html
 from ..forms import GenerateBillsForm
 from ..models import Bill
 from ..permissions import BillingClerkOrAdminMixin
-from ..services import BillingService, ExportService
+from ..reports import ExportService
+from ..services import BillingService
 
 logger = logging.getLogger(__name__)
 

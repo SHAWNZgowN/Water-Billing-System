@@ -7,7 +7,8 @@ from django.utils.html import format_html
 
 from ..models import WaterAccount
 from ..permissions import AdminOnlyMixin
-from ..services import ExportService, WaterAccountService
+from ..reports import ExportService
+from ..services import WaterAccountService
 
 
 @admin.register(WaterAccount)

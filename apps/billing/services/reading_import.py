@@ -1,4 +1,3 @@
-import csv
 import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -9,6 +8,16 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 
+from ..imports.reading_csv import (
+    REQUIRED_HEADERS,
+    read_content_bytes,
+)
+from ..imports.reading_csv import (
+    parse_csv_content as parse_csv_file_content,
+)
+from ..imports.reading_csv import (
+    validate_file_metadata as validate_csv_file_metadata,
+)
 from ..models import (
     AuditLog,
     Meter,
@@ -23,97 +32,23 @@ from ..permissions import is_supervisor_or_admin
 class ReadingImportService:
     """Service layer for CSV meter-reading import, preview, validation, and confirmation."""
 
-    REQUIRED_HEADERS = {
-        "account_number": ["account_number", "account", "account_no"],
-        "meter_serial_number": [
-            "meter_serial_number",
-            "meter_serial",
-            "meter_number",
-            "serial_number",
-        ],
-        "billing_period": ["billing_period", "period"],
-        "reading_date": ["reading_date", "date"],
-        "current_reading": ["current_reading", "reading"],
-    }
+    REQUIRED_HEADERS = REQUIRED_HEADERS
 
     @staticmethod
     def _read_content_bytes(file) -> bytes:
-        """Extract bytes from various file representations."""
-        if isinstance(file, bytes):
-            return file
-        if isinstance(file, str):
-            return file.encode("utf-8")
-        if hasattr(file, "read"):
-            content = file.read()
-            if isinstance(content, str):
-                return content.encode("utf-8")
-            return content
-        raise ValidationError("Invalid file object provided.")
+        return read_content_bytes(file)
 
     @classmethod
     def validate_file_metadata(cls, content_bytes: bytes, original_filename: str) -> None:
-        """Validate file extension, size, and non-emptiness at trust boundary."""
-        if not original_filename or not original_filename.lower().endswith(".csv"):
-            raise ValidationError("Only CSV files (.csv) are supported.")
-
-        if not content_bytes or not content_bytes.strip():
-            raise ValidationError("The uploaded CSV file is empty.")
-
-        max_size = getattr(settings, "METER_READING_CSV_MAX_SIZE", 5 * 1024 * 1024)
-        if len(content_bytes) > max_size:
-            raise ValidationError(
-                f"File size ({len(content_bytes)} bytes) exceeds limit of {max_size} bytes."
-            )
+        validate_csv_file_metadata(
+            content_bytes,
+            original_filename,
+            max_size=getattr(settings, "METER_READING_CSV_MAX_SIZE", 5 * 1024 * 1024),
+        )
 
     @classmethod
     def parse_csv_content(cls, content_bytes: bytes):
-        """Decode content and parse CSV header mapping."""
-        try:
-            decoded_text = content_bytes.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            try:
-                decoded_text = content_bytes.decode("latin-1")
-            except Exception as exc:
-                raise ValidationError(f"Unable to decode CSV file: {exc}")
-
-        lines = decoded_text.splitlines()
-        if not lines:
-            raise ValidationError("The uploaded CSV file contains no content.")
-
-        reader = csv.reader(lines)
-        try:
-            raw_headers = next(reader)
-        except StopIteration:
-            raise ValidationError("The uploaded CSV file is empty.")
-
-        header_map = {}
-        for idx, header in enumerate(raw_headers):
-            normalized = header.strip().lower().replace(" ", "_").replace("-", "_")
-            header_map[idx] = normalized
-
-        field_to_col = {}
-        missing = []
-        for canon, aliases in cls.REQUIRED_HEADERS.items():
-            found_col = None
-            for idx, norm_name in header_map.items():
-                if norm_name in aliases:
-                    found_col = idx
-                    break
-            if found_col is not None:
-                field_to_col[canon] = found_col
-            else:
-                missing.append(canon)
-
-        if missing:
-            raise ValidationError(f"Missing required CSV headers: {', '.join(missing)}.")
-
-        remarks_col = None
-        for idx, norm_name in header_map.items():
-            if norm_name in ["remarks", "remark", "notes"]:
-                remarks_col = idx
-                break
-
-        return reader, header_map, field_to_col, remarks_col
+        return parse_csv_file_content(content_bytes)
 
     @staticmethod
     def _get_field_value(row_values: list[str], field_to_col: dict[str, int], canon: str) -> str:
@@ -402,7 +337,6 @@ class ReadingImportService:
                 is_abnormal=row.is_abnormal,
                 status=MeterReading.Status.PENDING,
             )
-            reading.full_clean()
             reading.save()
             created_readings.append(reading)
 
@@ -428,3 +362,4 @@ class ReadingImportService:
         )
 
         return created_readings
+

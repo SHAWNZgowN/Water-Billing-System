@@ -2,7 +2,6 @@
 
 from .account import WaterAccountService
 from .billing import BillGenerationResult, BillingService
-from .customer import CustomerService
 from .export import ExportService
 from .meter import MeterService
 from .payment import PaymentService
@@ -18,7 +17,6 @@ from .tariff import TariffService
 __all__ = [
     "BillGenerationResult",
     "BillingService",
-    "CustomerService",
     "ExportService",
     "MeterService",
     "PaymentService",
