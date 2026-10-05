@@ -21,8 +21,8 @@ from apps.billing.models import (
 )
 from apps.billing.services import (
     BillingService,
-    MeterReadingService,
     PaymentService,
+    ReadingReviewService,
 )
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
@@ -325,7 +325,7 @@ class TestFinalE2EWorkflow:
             # -----------------------------------------------------------------
             # Step 7: Supervisor approves reading with audit trail
             # -----------------------------------------------------------------
-            approved_reading = MeterReadingService.approve_reading(reading, supervisor_user)
+            approved_reading = ReadingReviewService.approve_reading(reading, supervisor_user)
             assert approved_reading.status == MeterReading.Status.APPROVED
             assert approved_reading.reviewed_by == supervisor_user
             assert approved_reading.is_billable is True

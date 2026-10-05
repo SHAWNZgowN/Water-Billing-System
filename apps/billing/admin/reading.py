@@ -11,7 +11,7 @@ from django.utils.html import format_html
 from ..forms import RejectReadingsForm
 from ..models import MeterReading
 from ..permissions import SupervisorOrAdminMixin, is_billing_clerk_or_admin
-from ..services import BillingService, ExportService, MeterReadingService
+from ..services import BillingService, ExportService, ReadingReviewService
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +161,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
                 skipped_abnormal += 1
                 continue
             try:
-                MeterReadingService.approve_reading(reading, request.user)
+                ReadingReviewService.approve_reading(reading, request.user)
                 approved += 1
             except (ValidationError, PermissionDenied) as exc:
                 self.message_user(
@@ -198,7 +198,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
             if reading.status != MeterReading.Status.PENDING:
                 continue
             try:
-                MeterReadingService.hold_reading(
+                ReadingReviewService.hold_reading(
                     reading, request.user, reason="Held from admin action."
                 )
                 held += 1
@@ -238,7 +238,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
                         MeterReading.Status.HELD,
                     ):
                         try:
-                            MeterReadingService.reject_reading(
+                            ReadingReviewService.reject_reading(
                                 reading, request.user, reason=reason
                             )
                             rejected += 1

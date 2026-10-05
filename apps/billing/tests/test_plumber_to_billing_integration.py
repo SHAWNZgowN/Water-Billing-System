@@ -22,9 +22,9 @@ from apps.billing.models import (
 )
 from apps.billing.services import (
     BillingService,
-    MeterReadingService,
     PaymentService,
     ReadingImportService,
+    ReadingReviewService,
 )
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
@@ -444,7 +444,7 @@ class TestPlumberToBillingIntegrationE2E:
             img_resp.close()
 
             # 4. Supervisor approves reading
-            MeterReadingService.approve_reading(reading, supervisor)
+            ReadingReviewService.approve_reading(reading, supervisor)
             reading.refresh_from_db()
             assert reading.status == MeterReading.Status.APPROVED
 
@@ -562,10 +562,10 @@ class TestNegativeBillingNonApprovedStates:
 
         # Supervisor cannot directly approve abnormal reading without notes
         with pytest.raises(ValidationError, match="Abnormal readings cannot be approved directly"):
-            MeterReadingService.approve_reading(reading, supervisor)
+            ReadingReviewService.approve_reading(reading, supervisor)
 
         # Supervisor places reading on Hold
-        held_reading = MeterReadingService.hold_reading(
+        held_reading = ReadingReviewService.hold_reading(
             reading, supervisor, reason="Excessive consumption; field audit required"
         )
         assert held_reading.status == MeterReading.Status.HELD
@@ -578,7 +578,7 @@ class TestNegativeBillingNonApprovedStates:
             BillingService.generate_bill_for_reading(held_reading, billing_clerk)
 
         # Supervisor completes investigation and approves with notes
-        approved_reading = MeterReadingService.approve_reading(
+        approved_reading = ReadingReviewService.approve_reading(
             held_reading, supervisor, notes="Field audit verified commercial car-washing activity"
         )
         assert approved_reading.status == MeterReading.Status.APPROVED
@@ -618,10 +618,10 @@ class TestNegativeBillingNonApprovedStates:
 
         # Rejection requires reason
         with pytest.raises(ValidationError, match="A reason is required"):
-            MeterReadingService.reject_reading(reading, supervisor, reason="")
+            ReadingReviewService.reject_reading(reading, supervisor, reason="")
 
         # Supervisor rejects reading with reason
-        rejected = MeterReadingService.reject_reading(
+        rejected = ReadingReviewService.reject_reading(
             reading, supervisor, reason="Meter serial mismatch with site photo"
         )
         assert rejected.status == MeterReading.Status.REJECTED
@@ -635,9 +635,9 @@ class TestNegativeBillingNonApprovedStates:
 
         # Terminal state: cannot transition to approved or held
         with pytest.raises(ValidationError, match="Rejected readings cannot transition"):
-            MeterReadingService.approve_reading(rejected, supervisor)
+            ReadingReviewService.approve_reading(rejected, supervisor)
         with pytest.raises(ValidationError, match="Rejected readings cannot transition"):
-            MeterReadingService.hold_reading(rejected, supervisor, reason="Try hold")
+            ReadingReviewService.hold_reading(rejected, supervisor, reason="Try hold")
 
 
 @pytest.mark.django_db
@@ -673,15 +673,15 @@ class TestSecurityRoleBoundariesAndImageAccess:
 
         # 1. Plumber cannot approve
         with pytest.raises(PermissionDenied):
-            MeterReadingService.approve_reading(reading, plumber)
+            ReadingReviewService.approve_reading(reading, plumber)
 
         # 2. Plumber cannot hold
         with pytest.raises(PermissionDenied):
-            MeterReadingService.hold_reading(reading, plumber, reason="Attempt hold")
+            ReadingReviewService.hold_reading(reading, plumber, reason="Attempt hold")
 
         # 3. Plumber cannot reject
         with pytest.raises(PermissionDenied):
-            MeterReadingService.reject_reading(reading, plumber, reason="Attempt reject")
+            ReadingReviewService.reject_reading(reading, plumber, reason="Attempt reject")
 
         # 4. Plumber cannot generate bills
         with pytest.raises(PermissionDenied):
@@ -870,7 +870,9 @@ class TestSecurityRoleBoundariesAndImageAccess:
         assert submit_audit.new_snapshot["status"] == "pending"
 
         # 2. Approve
-        MeterReadingService.approve_reading(reading, supervisor, notes="Approved year-end reading")
+        ReadingReviewService.approve_reading(
+            reading, supervisor, notes="Approved year-end reading"
+        )
         approve_audit = AuditLog.objects.filter(
             action="approve_reading",
             target_id=reading_id,

@@ -33,8 +33,8 @@ from ..serializers import (
     PlumberReadingSubmissionSerializer,
 )
 from ..services import (
-    MeterReadingService,
     ReadingSubmissionConflictError,
+    ReadingSubmissionService,
 )
 from ..throttling import AuthTokenRateThrottle, PlumberSubmissionRateThrottle
 
@@ -85,7 +85,7 @@ def plumber_submission_view(request):
 
     validated = serializer.validated_data
     try:
-        result = MeterReadingService.submit_reading(
+        result = ReadingSubmissionService.submit_reading(
             submitting_user=request.user,
             account_number=validated["account_number"],
             meter_serial_number=validated["meter_serial_number"],

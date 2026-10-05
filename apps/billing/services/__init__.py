@@ -6,12 +6,13 @@ from .customer import CustomerService
 from .export import ExportService
 from .meter import MeterService
 from .payment import PaymentService
-from .reading import (
-    MeterReadingService,
+from .reading_import import ReadingImportService
+from .reading_review import ReadingReviewService
+from .reading_submission import (
     ReadingSubmissionConflictError,
     ReadingSubmissionResult,
+    ReadingSubmissionService,
 )
-from .reading_import import ReadingImportService
 from .tariff import TariffService
 
 __all__ = [
@@ -20,11 +21,12 @@ __all__ = [
     "CustomerService",
     "ExportService",
     "MeterService",
-    "MeterReadingService",
     "PaymentService",
     "ReadingImportService",
+    "ReadingReviewService",
     "ReadingSubmissionConflictError",
     "ReadingSubmissionResult",
+    "ReadingSubmissionService",
     "TariffService",
     "WaterAccountService",
 ]
