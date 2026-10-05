@@ -1,4 +1,3 @@
-import logging
 from datetime import date
 from decimal import Decimal
 from typing import Optional, Union
@@ -8,8 +7,6 @@ from django.db import transaction
 
 from ..models import AuditLog, Bill, Payment, WaterAccount
 from ..permissions import is_cashier_or_admin
-
-logger = logging.getLogger(__name__)
 
 
 class PaymentService:
@@ -144,21 +141,11 @@ class PaymentService:
         """Query unpaid and partially paid bills for an account, ordered by billing period."""
         acc_id = account.pk if isinstance(account, WaterAccount) else account
         return (
-            Bill.objects.filter(
-                account_id=acc_id,
-                payment_status__in=[Bill.PaymentStatus.UNPAID, Bill.PaymentStatus.PARTIALLY_PAID],
-            )
+            Bill.objects.filter(account_id=acc_id)
+            .outstanding()
             .select_related("account", "account__customer", "tariff")
             .order_by("billing_period")
         )
-
-    @classmethod
-    def get_account_balance(cls, account: Union[WaterAccount, int]) -> Decimal:
-        """Derive total outstanding balance across all bills for a water account."""
-        if isinstance(account, WaterAccount):
-            return account.balance
-        acc = WaterAccount.objects.get(pk=account)
-        return acc.balance
 
     @classmethod
     def delete_payment(cls, payment: Payment, user):

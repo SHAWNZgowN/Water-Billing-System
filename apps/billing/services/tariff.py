@@ -1,14 +1,10 @@
 import calendar
-import logging
 import re
 from datetime import date
-from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 
 from ..models import AccountClassification, Tariff
-
-logger = logging.getLogger(__name__)
 
 
 class TariffService:
@@ -62,7 +58,3 @@ class TariffService:
         tariff.validate_brackets()
         return tariff
 
-    @staticmethod
-    def calculate_bill_amount(tariff: Tariff, consumption: Decimal) -> dict:
-        """Calculate billing breakdown and amount due for a consumption under a tariff version."""
-        return tariff.calculate_charges(consumption)

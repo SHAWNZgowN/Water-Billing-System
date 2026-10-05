@@ -9,7 +9,8 @@ from apps.billing.models import (
     MeterReading,
     ReadingImportRow,
 )
-from apps.billing.services import ExportService, WaterAccountService
+from apps.billing.reports import ExportService
+from apps.billing.services import WaterAccountService
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
     AdministratorUserFactory,

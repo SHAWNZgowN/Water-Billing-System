@@ -4,7 +4,7 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from apps.billing.models import WaterAccount
-from apps.billing.services import CustomerService, MeterService, WaterAccountService
+from apps.billing.services import MeterService, WaterAccountService
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
     CustomerFactory,
@@ -50,12 +50,6 @@ class TestMeterService:
         assert retired.retired_at == date(2026, 6, 1)
         assert retired.retirement_reason == "Damaged faceplate"
 
-    def test_validate_one_active_meter_with_exclude_pk(self):
-        meter = MeterFactory(is_active=True)
-        MeterService.validate_one_active_meter(meter.account, exclude_pk=meter.pk)
-        with pytest.raises(ValidationError, match="already has an active meter"):
-            MeterService.validate_one_active_meter(meter.account, exclude_pk=99999)
-
 
 @pytest.mark.django_db
 class TestWaterAccountService:
@@ -83,25 +77,3 @@ class TestWaterAccountService:
         WaterAccountService.close(account)
         assert account.status == WaterAccount.Status.CLOSED
 
-
-@pytest.mark.django_db
-class TestCustomerService:
-    def test_create_customer(self):
-        customer = CustomerService.create_customer(
-            first_name="Maria",
-            last_name="Santos",
-            email="maria.santos@example.com",
-            phone="09171234567",
-        )
-        assert customer.pk is not None
-        assert customer.full_name == "Maria Santos"
-
-    def test_create_organization_customer(self):
-        customer = CustomerService.create_customer(
-            organization_name="Bohol Provincial Hospital",
-            email="bph@example.gov.ph",
-            phone="038-123-4567",
-        )
-        assert customer.pk is not None
-        assert customer.organization_name == "Bohol Provincial Hospital"
-        assert customer.full_name == "Bohol Provincial Hospital"

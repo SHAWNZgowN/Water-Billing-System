@@ -1,4 +1,3 @@
-import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -8,8 +7,6 @@ from django.db import transaction
 from ..models import AuditLog, Bill, MeterReading
 from ..permissions import is_billing_clerk_or_admin
 from .tariff import TariffService
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -82,7 +79,7 @@ class BillingService:
                     f"Account {account.account_number} has negative consumption: {consumption} m³."
                 )
 
-            calc_result = TariffService.calculate_bill_amount(tariff, consumption)
+            calc_result = tariff.calculate_charges(consumption)
 
             bill_number = f"BIL-{billing_period.replace('-', '')}-{account.account_number}"
 

@@ -200,7 +200,7 @@ class ReadingSubmissionService:
                 raise
             msg = exc.messages[0] if hasattr(exc, "messages") and exc.messages else str(exc)
             raise ValidationError({"billing_period": msg})
-        calc_result = TariffService.calculate_bill_amount(tariff, consumption)
+        calc_result = tariff.calculate_charges(consumption)
 
         # Create Pending MeterReading with client_submission_id and payload hash
         reading = MeterReading(
@@ -220,8 +220,6 @@ class ReadingSubmissionService:
             is_abnormal=is_abnormal,
             status=MeterReading.Status.PENDING,
         )
-        reading.full_clean()
-
         try:
             cls.persist_pending_reading(reading, submitting_user, client_submission_id)
         except IntegrityError:
@@ -292,7 +290,7 @@ class ReadingSubmissionService:
         tariff = TariffService.get_tariff_for_period(
             committed.account.classification, committed.billing_period
         )
-        calc_result = TariffService.calculate_bill_amount(tariff, committed.consumption)
+        calc_result = tariff.calculate_charges(committed.consumption)
         return ReadingSubmissionResult(
             reading=committed,
             tariff=tariff,

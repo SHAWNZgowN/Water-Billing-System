@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
@@ -14,8 +15,8 @@ from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from apps.billing.models import MeterReading
-from apps.billing.services.reading import MeterReadingService
+from apps.billing.models import AuditLog, MeterReading
+from apps.billing.services.reading_submission import ReadingSubmissionService
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
     AdministratorUserFactory,
@@ -583,7 +584,7 @@ class TestMeterImageRollbackAndOrphanCleanup:
                 side_effect=RuntimeError("Database audit failure!"),
             ):
                 with pytest.raises(RuntimeError, match="Database audit failure!"):
-                    MeterReadingService.submit_reading(
+                    ReadingSubmissionService.submit_reading(
                         submitting_user=plumber,
                         account=account,
                         meter=meter,
@@ -600,6 +601,63 @@ class TestMeterImageRollbackAndOrphanCleanup:
         # If a file was written to disk, it must have been deleted
         for path in saved_path:
             assert not default_storage.exists(path)
+
+    def test_save_failure_leaves_client_supplied_filename_untouched(self, billing_setup, plumber):
+        """A failure before save() must not delete a file named by the client.
+
+        Cleanup may only remove a path the save actually committed. Before that,
+        the field still carries the client-supplied name, so deleting on it would
+        let a client cause removal of an unrelated file already in storage.
+        """
+        colliding_name = "unrelated-owner.jpg"
+        default_storage.save(colliding_name, ContentFile(b"pre-existing content"))
+
+        try:
+            image_file = create_test_image(format="JPEG")
+            image_file.name = colliding_name
+
+            def failing_save(reading, *args, **kwargs):
+                raise RuntimeError("Simulated storage failure before file commit")
+
+            with patch.object(MeterReading, "save", failing_save):
+                with pytest.raises(RuntimeError, match="storage failure"):
+                    ReadingSubmissionService.submit_reading(
+                        submitting_user=plumber,
+                        account=billing_setup["account"],
+                        meter=billing_setup["meter"],
+                        billing_period="2026-01",
+                        reading_date=date(2026, 1, 15),
+                        current_reading=Decimal("20.000"),
+                        meter_image=image_file,
+                        client_submission_id=uuid.uuid4(),
+                    )
+
+            assert default_storage.exists(colliding_name)
+        finally:
+            default_storage.delete(colliding_name)
+
+    def test_failed_creation_leaves_no_audit_event(self, billing_setup, plumber):
+        """A failed submission leaves neither a reading nor a partial audit trail."""
+        account = billing_setup["account"]
+        meter = billing_setup["meter"]
+
+        with patch(
+            "apps.billing.models.AuditLog.objects.create",
+            side_effect=RuntimeError("Database audit failure!"),
+        ):
+            with pytest.raises(RuntimeError, match="Database audit failure!"):
+                ReadingSubmissionService.submit_reading(
+                    submitting_user=plumber,
+                    account=account,
+                    meter=meter,
+                    billing_period="2026-01",
+                    reading_date=date(2026, 1, 15),
+                    current_reading=Decimal("20.000"),
+                    client_submission_id=uuid.uuid4(),
+                )
+
+        assert not MeterReading.objects.filter(account=account, billing_period="2026-01").exists()
+        assert not AuditLog.objects.filter(action="submit_reading").exists()
 
 
 @pytest.mark.django_db

@@ -1,4 +1,4 @@
-"""Unit and integration tests for Supervisor Disposition and MeterReadingService.
+"""Unit and integration tests for Supervisor Disposition and ReadingReviewService.
 
 Covers:
 - Approval of normal Pending readings -> Approved + AuditLog
@@ -21,7 +21,7 @@ import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from apps.billing.models import AuditLog, MeterReading
-from apps.billing.services import MeterReadingService
+from apps.billing.services import ReadingReviewService
 from apps.billing.tests.factories import (
     BillingClerkUserFactory,
     MeterReadingFactory,
@@ -65,7 +65,7 @@ def abnormal_reading(db):
 @pytest.mark.django_db
 class TestSupervisorApproveReading:
     def test_approve_normal_pending_reading(self, supervisor, normal_reading):
-        approved = MeterReadingService.approve_reading(
+        approved = ReadingReviewService.approve_reading(
             normal_reading, supervisor, notes="Routine check ok"
         )
 
@@ -86,13 +86,13 @@ class TestSupervisorApproveReading:
 
     def test_approve_held_reading(self, supervisor, abnormal_reading):
         # First hold the abnormal reading
-        held = MeterReadingService.hold_reading(
+        held = ReadingReviewService.hold_reading(
             abnormal_reading, supervisor, reason="Inspect leak"
         )
         assert held.status == MeterReading.Status.HELD
 
         # Then approve after inspection
-        approved = MeterReadingService.approve_reading(
+        approved = ReadingReviewService.approve_reading(
             held, supervisor, notes="High reading verified legitimate pool filling"
         )
         assert approved.status == MeterReading.Status.APPROVED
@@ -103,12 +103,12 @@ class TestSupervisorApproveReading:
         self, supervisor, abnormal_reading
     ):
         with pytest.raises(ValidationError, match="Abnormal readings cannot be approved directly"):
-            MeterReadingService.approve_reading(abnormal_reading, supervisor)
+            ReadingReviewService.approve_reading(abnormal_reading, supervisor)
 
     def test_approve_abnormal_pending_with_explicit_notes_succeeds(
         self, supervisor, abnormal_reading
     ):
-        approved = MeterReadingService.approve_reading(
+        approved = ReadingReviewService.approve_reading(
             abnormal_reading, supervisor, notes="Verified customer filled swimming pool"
         )
         assert approved.status == MeterReading.Status.APPROVED
@@ -117,20 +117,20 @@ class TestSupervisorApproveReading:
     def test_approve_already_approved_reading_raises_validation_error(
         self, supervisor, normal_reading
     ):
-        MeterReadingService.approve_reading(normal_reading, supervisor)
+        ReadingReviewService.approve_reading(normal_reading, supervisor)
         with pytest.raises(ValidationError, match="Reading is already approved"):
-            MeterReadingService.approve_reading(normal_reading, supervisor)
+            ReadingReviewService.approve_reading(normal_reading, supervisor)
 
     def test_approve_rejected_reading_raises_validation_error(self, supervisor, normal_reading):
-        MeterReadingService.reject_reading(normal_reading, supervisor, reason="Damaged dial")
+        ReadingReviewService.reject_reading(normal_reading, supervisor, reason="Damaged dial")
         with pytest.raises(ValidationError, match="Rejected readings cannot transition"):
-            MeterReadingService.approve_reading(normal_reading, supervisor)
+            ReadingReviewService.approve_reading(normal_reading, supervisor)
 
 
 @pytest.mark.django_db
 class TestSupervisorHoldReading:
     def test_hold_pending_reading(self, supervisor, abnormal_reading):
-        held = MeterReadingService.hold_reading(
+        held = ReadingReviewService.hold_reading(
             abnormal_reading, supervisor, reason="Consumption spike requires verification"
         )
         assert held.status == MeterReading.Status.HELD
@@ -149,21 +149,21 @@ class TestSupervisorHoldReading:
         assert audit.reason == "Consumption spike requires verification"
 
     def test_hold_already_held_reading_raises_validation_error(self, supervisor, abnormal_reading):
-        MeterReadingService.hold_reading(abnormal_reading, supervisor, reason="Held 1")
+        ReadingReviewService.hold_reading(abnormal_reading, supervisor, reason="Held 1")
         with pytest.raises(ValidationError, match="Reading is already held"):
-            MeterReadingService.hold_reading(abnormal_reading, supervisor, reason="Held 2")
+            ReadingReviewService.hold_reading(abnormal_reading, supervisor, reason="Held 2")
 
     def test_hold_approved_reading_raises_validation_error(self, supervisor, normal_reading):
-        MeterReadingService.approve_reading(normal_reading, supervisor)
+        ReadingReviewService.approve_reading(normal_reading, supervisor)
         with pytest.raises(ValidationError, match="Approved readings cannot transition"):
-            MeterReadingService.hold_reading(
+            ReadingReviewService.hold_reading(
                 normal_reading, supervisor, reason="Hold after approval"
             )
 
     def test_hold_rejected_reading_raises_validation_error(self, supervisor, normal_reading):
-        MeterReadingService.reject_reading(normal_reading, supervisor, reason="Faulty meter")
+        ReadingReviewService.reject_reading(normal_reading, supervisor, reason="Faulty meter")
         with pytest.raises(ValidationError, match="Rejected readings cannot transition"):
-            MeterReadingService.hold_reading(
+            ReadingReviewService.hold_reading(
                 normal_reading, supervisor, reason="Hold after reject"
             )
 
@@ -171,7 +171,7 @@ class TestSupervisorHoldReading:
 @pytest.mark.django_db
 class TestSupervisorRejectReading:
     def test_reject_reading_with_reason(self, supervisor, normal_reading):
-        rejected = MeterReadingService.reject_reading(
+        rejected = ReadingReviewService.reject_reading(
             normal_reading, supervisor, reason="Incorrect route photo attached"
         )
         assert rejected.status == MeterReading.Status.REJECTED
@@ -190,8 +190,8 @@ class TestSupervisorRejectReading:
         assert audit.reason == "Incorrect route photo attached"
 
     def test_reject_held_reading_with_reason(self, supervisor, abnormal_reading):
-        MeterReadingService.hold_reading(abnormal_reading, supervisor, reason="Investigate")
-        rejected = MeterReadingService.reject_reading(
+        ReadingReviewService.hold_reading(abnormal_reading, supervisor, reason="Investigate")
+        rejected = ReadingReviewService.reject_reading(
             abnormal_reading, supervisor, reason="Confirmed meter index rolled over incorrectly"
         )
         assert rejected.status == MeterReading.Status.REJECTED
@@ -199,22 +199,22 @@ class TestSupervisorRejectReading:
 
     def test_reject_without_reason_raises_validation_error(self, supervisor, normal_reading):
         with pytest.raises(ValidationError, match="A reason is required when rejecting"):
-            MeterReadingService.reject_reading(normal_reading, supervisor, reason="")
+            ReadingReviewService.reject_reading(normal_reading, supervisor, reason="")
 
         with pytest.raises(ValidationError, match="A reason is required when rejecting"):
-            MeterReadingService.reject_reading(normal_reading, supervisor, reason="   ")
+            ReadingReviewService.reject_reading(normal_reading, supervisor, reason="   ")
 
     def test_reject_already_rejected_reading_raises_validation_error(
         self, supervisor, normal_reading
     ):
-        MeterReadingService.reject_reading(normal_reading, supervisor, reason="Invalid index")
+        ReadingReviewService.reject_reading(normal_reading, supervisor, reason="Invalid index")
         with pytest.raises(ValidationError, match="Reading is already rejected"):
-            MeterReadingService.reject_reading(normal_reading, supervisor, reason="Again")
+            ReadingReviewService.reject_reading(normal_reading, supervisor, reason="Again")
 
     def test_reject_approved_reading_raises_validation_error(self, supervisor, normal_reading):
-        MeterReadingService.approve_reading(normal_reading, supervisor)
+        ReadingReviewService.approve_reading(normal_reading, supervisor)
         with pytest.raises(ValidationError, match="Approved readings cannot transition"):
-            MeterReadingService.reject_reading(
+            ReadingReviewService.reject_reading(
                 normal_reading, supervisor, reason="Reject after approve"
             )
 
@@ -223,18 +223,18 @@ class TestSupervisorRejectReading:
 class TestDispositionPermissionsAndPreservation:
     def test_non_supervisor_denied_disposition(self, clerk, normal_reading):
         with pytest.raises(PermissionDenied):
-            MeterReadingService.approve_reading(normal_reading, clerk)
+            ReadingReviewService.approve_reading(normal_reading, clerk)
 
         with pytest.raises(PermissionDenied):
-            MeterReadingService.hold_reading(normal_reading, clerk, reason="Hold")
+            ReadingReviewService.hold_reading(normal_reading, clerk, reason="Hold")
 
         with pytest.raises(PermissionDenied):
-            MeterReadingService.reject_reading(normal_reading, clerk, reason="Reject")
+            ReadingReviewService.reject_reading(normal_reading, clerk, reason="Reject")
 
     def test_regular_user_denied_disposition(self, normal_reading):
         regular_user = UserFactory(is_staff=False)
         with pytest.raises(PermissionDenied):
-            MeterReadingService.approve_reading(normal_reading, regular_user)
+            ReadingReviewService.approve_reading(normal_reading, regular_user)
 
     def test_original_imported_values_preserved_after_approval(self, supervisor, normal_reading):
         orig_current = normal_reading.current_reading
@@ -242,7 +242,7 @@ class TestDispositionPermissionsAndPreservation:
         orig_consumption = normal_reading.consumption
         orig_period = normal_reading.billing_period
 
-        approved = MeterReadingService.approve_reading(normal_reading, supervisor)
+        approved = ReadingReviewService.approve_reading(normal_reading, supervisor)
 
         assert approved.current_reading == orig_current
         assert approved.previous_reading == orig_prev
@@ -253,7 +253,7 @@ class TestDispositionPermissionsAndPreservation:
         orig_current = normal_reading.current_reading
         orig_consumption = normal_reading.consumption
 
-        rejected = MeterReadingService.reject_reading(
+        rejected = ReadingReviewService.reject_reading(
             normal_reading, supervisor, reason="Unusable reading"
         )
 
