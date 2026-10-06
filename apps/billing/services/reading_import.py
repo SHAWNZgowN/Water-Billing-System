@@ -1,23 +1,23 @@
-import re
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
-from typing import Optional
+"""Import orchestration for CSV meter-reading batches.
+
+Owns upload limits, permission gates, transaction boundaries, batch/row
+persistence, confirmation, and audit logging. CSV decoding and row extraction
+live in :mod:`apps.billing.imports.reading_csv`; per-row domain validation lives
+in :mod:`apps.billing.imports.reading_rows`.
+"""
+
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 
-from ..imports.reading_csv import (
-    REQUIRED_HEADERS,
-    read_content_bytes,
-)
-from ..imports.reading_csv import (
-    parse_csv_content as parse_csv_file_content,
-)
+from ..imports.reading_csv import extract_row, parse_csv_content, read_content_bytes
 from ..imports.reading_csv import (
     validate_file_metadata as validate_csv_file_metadata,
 )
+from ..imports.reading_rows import build_import_row
 from ..models import (
     AuditLog,
     Meter,
@@ -30,196 +30,7 @@ from ..permissions import is_supervisor_or_admin
 
 
 class ReadingImportService:
-    """Service layer for CSV meter-reading import, preview, validation, and confirmation."""
-
-    REQUIRED_HEADERS = REQUIRED_HEADERS
-
-    @staticmethod
-    def _read_content_bytes(file) -> bytes:
-        return read_content_bytes(file)
-
-    @classmethod
-    def validate_file_metadata(cls, content_bytes: bytes, original_filename: str) -> None:
-        validate_csv_file_metadata(
-            content_bytes,
-            original_filename,
-            max_size=getattr(settings, "METER_READING_CSV_MAX_SIZE", 5 * 1024 * 1024),
-        )
-
-    @classmethod
-    def parse_csv_content(cls, content_bytes: bytes):
-        return parse_csv_file_content(content_bytes)
-
-    @staticmethod
-    def _get_field_value(row_values: list[str], field_to_col: dict[str, int], canon: str) -> str:
-        """Extract and strip the string value for a canonical header."""
-        col_idx = field_to_col.get(canon)
-        if col_idx is not None and col_idx < len(row_values):
-            return row_values[col_idx].strip()
-        return ""
-
-    @classmethod
-    def _validate_row(
-        cls,
-        batch: ReadingImportBatch,
-        row_number: int,
-        row_values: list[str],
-        header_map: dict[int, str],
-        field_to_col: dict[str, int],
-        remarks_col: Optional[int],
-        seen_account_periods: set[tuple[str, str]],
-        abnormal_threshold: Decimal,
-    ) -> tuple[ReadingImportRow, bool]:
-        """Validate a single CSV data row and construct a ReadingImportRow model instance."""
-        raw_data = {
-            header_map.get(col_idx, f"col_{col_idx}"): (
-                row_values[col_idx] if col_idx < len(row_values) else ""
-            )
-            for col_idx in range(len(header_map))
-        }
-
-        acc_no = cls._get_field_value(row_values, field_to_col, "account_number")
-        meter_sn = cls._get_field_value(row_values, field_to_col, "meter_serial_number")
-        period = cls._get_field_value(row_values, field_to_col, "billing_period")
-        date_str = cls._get_field_value(row_values, field_to_col, "reading_date")
-        current_str = cls._get_field_value(row_values, field_to_col, "current_reading")
-
-        row_remarks = ""
-        if remarks_col is not None and remarks_col < len(row_values):
-            row_remarks = row_values[remarks_col].strip()
-
-        errors = []
-
-        if not acc_no:
-            errors.append("Account number is required.")
-        if not meter_sn:
-            errors.append("Meter serial number is required.")
-        if not period:
-            errors.append("Billing period is required.")
-        if not date_str:
-            errors.append("Reading date is required.")
-        if not current_str:
-            errors.append("Current reading is required.")
-
-        # Period format YYYY-MM
-        if period and not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", period):
-            errors.append(f"Invalid billing period format '{period}'. Expected YYYY-MM.")
-
-        # Reading date format YYYY-MM-DD and not future
-        parsed_date = None
-        if date_str:
-            try:
-                parsed_date = datetime.strptime(date_str, "%Y-%m-%d").date()
-                if parsed_date > date.today():
-                    errors.append("Reading date cannot be in the future.")
-            except ValueError:
-                errors.append(f"Invalid reading date '{date_str}'. Expected YYYY-MM-DD.")
-
-        # Current reading numeric and non-negative
-        parsed_current = None
-        if current_str:
-            try:
-                parsed_current = Decimal(current_str)
-                if parsed_current < Decimal("0"):
-                    errors.append("Current reading cannot be negative.")
-            except (InvalidOperation, TypeError):
-                errors.append(f"Invalid current reading '{current_str}'. Must be a valid number.")
-
-        # Duplicate account/period within CSV
-        if acc_no and period:
-            pair = (acc_no, period)
-            if pair in seen_account_periods:
-                errors.append(
-                    f"Duplicate reading for account '{acc_no}' and period '{period}' "
-                    "in import file."
-                )
-            else:
-                seen_account_periods.add(pair)
-
-        # Account lookup
-        account = None
-        if acc_no:
-            try:
-                account = WaterAccount.objects.select_related("customer").get(
-                    account_number=acc_no
-                )
-            except WaterAccount.DoesNotExist:
-                errors.append(f"Account '{acc_no}' not found.")
-
-        # Meter lookup
-        meter = None
-        if meter_sn:
-            try:
-                meter = Meter.objects.select_related("account").get(serial_number=meter_sn)
-                if not meter.is_active:
-                    errors.append(f"Meter '{meter_sn}' is inactive.")
-                if account and meter.account_id != account.id:
-                    errors.append(f"Meter '{meter_sn}' does not belong to account '{acc_no}'.")
-            except Meter.DoesNotExist:
-                errors.append(f"Meter '{meter_sn}' not found.")
-
-        # Existing reading in DB
-        if account and period:
-            if MeterReading.objects.filter(account=account, billing_period=period).exists():
-                errors.append(
-                    f"Reading for account '{acc_no}' and period '{period}' already exists."
-                )
-
-        # Previous reading and consumption
-        prev_reading = None
-        consumption = None
-        is_abnormal = False
-        if account and meter and parsed_current is not None and not errors:
-            prev_approved = (
-                MeterReading.objects.filter(
-                    account=account,
-                    meter=meter,
-                    status=MeterReading.Status.APPROVED,
-                )
-                .order_by("-reading_date", "-billing_period")
-                .first()
-            )
-            if prev_approved:
-                prev_reading = prev_approved.current_reading
-            else:
-                prev_reading = meter.initial_reading
-
-            consumption = parsed_current - prev_reading
-            if consumption < Decimal("0"):
-                errors.append(
-                    f"Negative consumption detected: current reading ({parsed_current}) "
-                    f"is less than previous reading ({prev_reading})."
-                )
-            else:
-                if consumption > abnormal_threshold:
-                    is_abnormal = True
-
-        if errors:
-            is_valid = False
-            row_status = ReadingImportRow.Status.INVALID
-            error_msg = "; ".join(errors)
-        else:
-            is_valid = True
-            row_status = ReadingImportRow.Status.VALID
-            error_msg = ""
-
-        row_obj = ReadingImportRow(
-            batch=batch,
-            row_number=row_number,
-            raw_data=raw_data,
-            status=row_status,
-            error_message=error_msg,
-            account_number=acc_no,
-            meter_serial_number=meter_sn,
-            billing_period=period,
-            reading_date=parsed_date,
-            current_reading=parsed_current,
-            previous_reading=prev_reading,
-            consumption=consumption,
-            is_abnormal=is_abnormal,
-            remarks=row_remarks,
-        )
-        return row_obj, is_valid
+    """Service layer for CSV meter-reading import, preview, and confirmation."""
 
     @classmethod
     @transaction.atomic
@@ -240,9 +51,13 @@ class ReadingImportService:
                 "Only supervisors or administrators can upload reading imports."
             )
 
-        content_bytes = cls._read_content_bytes(file)
-        cls.validate_file_metadata(content_bytes, original_filename)
-        reader, header_map, field_to_col, remarks_col = cls.parse_csv_content(content_bytes)
+        content_bytes = read_content_bytes(file)
+        validate_csv_file_metadata(
+            content_bytes,
+            original_filename,
+            max_size=getattr(settings, "METER_READING_CSV_MAX_SIZE", 5 * 1024 * 1024),
+        )
+        reader, header_map, field_to_col, remarks_col = parse_csv_content(content_bytes)
 
         batch = ReadingImportBatch(
             original_filename=original_filename,
@@ -268,18 +83,19 @@ class ReadingImportService:
                 continue
 
             total_rows += 1
-            row_obj, is_valid = cls._validate_row(
+            raw_data, values = extract_row(
+                row_values, header_map, field_to_col, remarks_col
+            )
+            row = build_import_row(
                 batch=batch,
                 row_number=total_rows,
-                row_values=row_values,
-                header_map=header_map,
-                field_to_col=field_to_col,
-                remarks_col=remarks_col,
+                raw_data=raw_data,
+                values=values,
                 seen_account_periods=seen_account_periods,
                 abnormal_threshold=abnormal_threshold,
             )
-            row_objects.append(row_obj)
-            if is_valid:
+            row_objects.append(row)
+            if row.status == ReadingImportRow.Status.VALID:
                 valid_rows_count += 1
             else:
                 error_rows_count += 1
