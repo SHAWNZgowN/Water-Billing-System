@@ -1,4 +1,5 @@
 import csv
+from typing import Optional
 
 from django.core.exceptions import ValidationError
 
@@ -95,3 +96,33 @@ def parse_csv_content(content_bytes: bytes):
         None,
     )
     return reader, header_map, field_to_col, remarks_col
+
+
+def extract_row(
+    row_values: list[str],
+    header_map: dict[int, str],
+    field_to_col: dict[str, int],
+    remarks_col: Optional[int],
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Return ``(raw_data, values)`` for a single CSV data row.
+
+    ``raw_data`` keeps every header/value pair verbatim for traceability.
+    ``values`` is keyed by the canonical names in :data:`REQUIRED_HEADERS` plus
+    ``remarks``, with values stripped and missing columns empty.
+    """
+    raw_data = {
+        header_map.get(col_idx, f"col_{col_idx}"): (
+            row_values[col_idx] if col_idx < len(row_values) else ""
+        )
+        for col_idx in range(len(header_map))
+    }
+    values = {
+        canon: row_values[col_idx].strip() if col_idx < len(row_values) else ""
+        for canon, col_idx in field_to_col.items()
+    }
+    values["remarks"] = (
+        row_values[remarks_col].strip()
+        if remarks_col is not None and remarks_col < len(row_values)
+        else ""
+    )
+    return raw_data, values

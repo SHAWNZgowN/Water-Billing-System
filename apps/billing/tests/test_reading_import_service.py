@@ -25,6 +25,7 @@ from unittest.mock import patch
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 
+from apps.billing.imports import reading_csv
 from apps.billing.models import (
     AuditLog,
     MeterReading,
@@ -146,14 +147,14 @@ class TestReadingImportValidationBoundary:
 
     def test_read_content_bytes_types(self):
         # Bytes input
-        assert ReadingImportService._read_content_bytes(b"abc") == b"abc"
+        assert reading_csv.read_content_bytes(b"abc") == b"abc"
         # Str input
-        assert ReadingImportService._read_content_bytes("abc") == b"abc"
+        assert reading_csv.read_content_bytes("abc") == b"abc"
         # StringIO input
-        assert ReadingImportService._read_content_bytes(io.StringIO("abc")) == b"abc"
+        assert reading_csv.read_content_bytes(io.StringIO("abc")) == b"abc"
         # Invalid object
         with pytest.raises(ValidationError, match="Invalid file object provided."):
-            ReadingImportService._read_content_bytes(12345)
+            reading_csv.read_content_bytes(12345)
 
     def test_latin1_encoding_fallback(self, supervisor, sample_account_and_meter):
         account, meter = sample_account_and_meter
@@ -176,7 +177,7 @@ class TestReadingImportValidationBoundary:
                 raise RuntimeError("Corrupted decoding")
 
         with pytest.raises(ValidationError, match="Unable to decode CSV file: Corrupted decoding"):
-            ReadingImportService.parse_csv_content(BrokenBytes())
+            reading_csv.parse_csv_content(BrokenBytes())
 
     def test_csv_without_data_rows_rejected(self, supervisor):
         header_only = (
@@ -331,6 +332,49 @@ class TestReadingImportRowValidation:
         assert "Billing period is required." in row.error_message
         assert "Reading date is required." in row.error_message
         assert "Current reading is required." in row.error_message
+
+    def test_invalid_billing_period_format_rejected(self, supervisor, sample_account_and_meter):
+        account, meter = sample_account_and_meter
+        csv_file = create_csv_file(
+            [
+                {
+                    "account_number": account.account_number,
+                    "meter_serial_number": meter.serial_number,
+                    "billing_period": "2026-13",
+                    "reading_date": "2026-01-15",
+                    "current_reading": "15.000",
+                }
+            ]
+        )
+        batch = ReadingImportService.preview_import(csv_file, "test.csv", supervisor)
+        row = batch.rows.first()
+        assert row.status == ReadingImportRow.Status.INVALID
+        assert row.error_message == (
+            "Invalid billing period format '2026-13'. Expected YYYY-MM."
+        )
+
+    def test_ragged_row_missing_columns(self, supervisor, sample_account_and_meter):
+        """Short rows lose only the absent columns; trailing extras are ignored."""
+        account, meter = sample_account_and_meter
+        csv_data = (
+            "account_number,meter_serial_number,billing_period,reading_date,"
+            "current_reading,remarks\n"
+            f"{account.account_number},{meter.serial_number}\n"
+            f"{account.account_number},{meter.serial_number},2026-02,2026-02-15,"
+            "25.000,ok,extra\n"
+        ).encode("utf-8")
+        batch = ReadingImportService.preview_import(
+            io.BytesIO(csv_data), "ragged.csv", supervisor
+        )
+
+        short, long = batch.rows.all()
+        assert short.status == ReadingImportRow.Status.INVALID
+        assert short.raw_data["billing_period"] == ""
+        assert "Billing period is required." in short.error_message
+        assert short.remarks == ""
+        assert long.status == ReadingImportRow.Status.VALID
+        assert long.raw_data["remarks"] == "ok"
+        assert batch.valid_rows_count == 1
 
     def test_invalid_reading_date_format_rejected(self, supervisor, sample_account_and_meter):
         account, meter = sample_account_and_meter
