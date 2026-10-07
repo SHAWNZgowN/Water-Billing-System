@@ -293,6 +293,87 @@ class TestReadingImportRowValidation:
             "Invalid current reading 'not-a-number'. Must be a valid number." in row.error_message
         )
 
+    @pytest.mark.parametrize("cell", ["NaN", "sNaN", "nan", "Infinity", "inf", "-Infinity"])
+    def test_non_finite_current_reading_rejected(
+        self, supervisor, sample_account_and_meter, cell
+    ):
+        account, meter = sample_account_and_meter
+        csv_file = create_csv_file(
+            [
+                {
+                    "account_number": account.account_number,
+                    "meter_serial_number": meter.serial_number,
+                    "billing_period": "2026-01",
+                    "reading_date": "2026-01-15",
+                    "current_reading": cell,
+                }
+            ]
+        )
+        batch = ReadingImportService.preview_import(csv_file, "test.csv", supervisor)
+        assert batch.status == ReadingImportBatch.Status.PREVIEWED
+        row = batch.rows.first()
+        assert row.status == ReadingImportRow.Status.INVALID
+        assert f"Invalid current reading '{cell}'." in row.error_message
+        assert row.current_reading is None
+
+    def test_non_finite_row_does_not_block_valid_rows(
+        self, supervisor, sample_account_and_meter
+    ):
+        account, meter = sample_account_and_meter
+        account2 = WaterAccountFactory(account_number="ACC-002", status="active")
+        meter2 = MeterFactory(
+            account=account2,
+            serial_number="MTR-002",
+            initial_reading=Decimal("10.000"),
+            is_active=True,
+        )
+        csv_file = create_csv_file(
+            [
+                {
+                    "account_number": account.account_number,
+                    "meter_serial_number": meter.serial_number,
+                    "billing_period": "2026-01",
+                    "reading_date": "2026-01-15",
+                    "current_reading": "25.000",
+                },
+                {
+                    "account_number": account2.account_number,
+                    "meter_serial_number": meter2.serial_number,
+                    "billing_period": "2026-01",
+                    "reading_date": "2026-01-15",
+                    "current_reading": "NaN",
+                },
+            ]
+        )
+        batch = ReadingImportService.preview_import(csv_file, "test.csv", supervisor)
+        assert batch.valid_rows_count == 1
+        assert batch.error_rows_count == 1
+        assert ReadingImportRow.objects.count() == 2
+
+    @pytest.mark.parametrize("cell", ["10000000", "99999999.999", "1e400"])
+    def test_over_max_digits_current_reading_rejected(
+        self, supervisor, sample_account_and_meter, cell
+    ):
+        account, meter = sample_account_and_meter
+        csv_file = create_csv_file(
+            [
+                {
+                    "account_number": account.account_number,
+                    "meter_serial_number": meter.serial_number,
+                    "billing_period": "2026-01",
+                    "reading_date": "2026-01-15",
+                    "current_reading": cell,
+                }
+            ]
+        )
+        batch = ReadingImportService.preview_import(csv_file, "test.csv", supervisor)
+        row = batch.rows.first()
+        assert row.status == ReadingImportRow.Status.INVALID
+        assert "exceeds the maximum" in row.error_message
+        assert row.current_reading is None
+        # An unreadable row would break every later read of the table.
+        assert list(ReadingImportRow.objects.all()) == [row]
+
     def test_negative_current_reading_rejected(self, supervisor, sample_account_and_meter):
         account, meter = sample_account_and_meter
         csv_file = create_csv_file(
