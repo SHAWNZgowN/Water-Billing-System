@@ -21,6 +21,11 @@ from ..models import (
 
 PERIOD_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
+# ReadingImportRow.current_reading is DecimalField(max_digits=10, decimal_places=3).
+# Overshooting it writes a row SQLite accepts but cannot convert back, so every
+# later read of that row raises decimal.InvalidOperation.
+MAX_CURRENT_READING = Decimal("9999999.999")
+
 REQUIRED_FIELD_ERRORS = (
     ("account_number", "Account number is required."),
     ("meter_serial_number", "Meter serial number is required."),
@@ -52,16 +57,26 @@ def validate_field_formats(
             )
 
     parsed_current = None
-    if values["current_reading"]:
+    raw_current = values["current_reading"]
+    if raw_current:
         try:
-            parsed_current = Decimal(values["current_reading"])
-            if parsed_current < Decimal("0"):
-                errors.append("Current reading cannot be negative.")
+            candidate = Decimal(raw_current)
         except (InvalidOperation, TypeError):
+            candidate = None
+
+        if candidate is None:
+            errors.append(f"Invalid current reading '{raw_current}'. Must be a valid number.")
+        elif not candidate.is_finite():
+            errors.append(f"Invalid current reading '{raw_current}'. Must be a finite number.")
+        elif candidate < Decimal("0"):
+            errors.append("Current reading cannot be negative.")
+        elif candidate > MAX_CURRENT_READING:
             errors.append(
-                f"Invalid current reading '{values['current_reading']}'. "
-                "Must be a valid number."
+                f"Current reading '{raw_current}' exceeds the maximum of "
+                f"{MAX_CURRENT_READING}."
             )
+        else:
+            parsed_current = candidate
 
     return errors, parsed_date, parsed_current
 
