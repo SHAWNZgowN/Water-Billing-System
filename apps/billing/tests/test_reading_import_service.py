@@ -94,6 +94,119 @@ class TestReadingImportValidationBoundary:
         with pytest.raises(ValidationError, match="Missing required CSV headers"):
             ReadingImportService.preview_import(f, "readings.csv", supervisor)
 
+    def test_canonical_header_wins_over_alias(self, supervisor, sample_account_and_meter):
+        """A file carrying both spellings uses the canonical column, not the leftmost."""
+        account, meter = sample_account_and_meter
+        csv_data = (
+            "account,account_number,meter_serial_number,billing_period,"
+            "reading_date,current_reading\n"
+            f"WRONG,{account.account_number},{meter.serial_number},2026-01,"
+            "2026-01-15,15.000\n"
+        ).encode("utf-8")
+
+        batch = ReadingImportService.preview_import(
+            io.BytesIO(csv_data), "readings_both.csv", supervisor
+        )
+        assert batch.valid_rows_count == 1
+        assert batch.rows.first().account_number == account.account_number
+
+    def test_two_aliases_without_canonical_rejected(self, supervisor):
+        """No canonical header to prefer, so the tie is unresolvable."""
+        csv_data = (
+            "account,account_no,meter_serial_number,billing_period,"
+            "reading_date,current_reading\n"
+            "WRONG,ACC-001,MTR-001,2026-01,2026-01-15,15.000\n"
+        ).encode("utf-8")
+        with pytest.raises(ValidationError, match="Ambiguous CSV headers for 'account_number'"):
+            ReadingImportService.preview_import(
+                io.BytesIO(csv_data), "readings_dup.csv", supervisor
+            )
+
+    def test_ambiguity_error_names_operator_headers(self, supervisor):
+        """The message quotes the file's own headers, so it is actionable."""
+        csv_data = (
+            "Account No,account-no,meter_serial_number,billing_period,"
+            "reading_date,current_reading\n"
+            "A,B,M,2026-01,2026-01-15,15.000\n"
+        ).encode("utf-8")
+        with pytest.raises(ValidationError) as exc:
+            ReadingImportService.preview_import(
+                io.BytesIO(csv_data), "readings_dup.csv", supervisor
+            )
+        message = exc.value.messages[0]
+        assert "'Account No'" in message
+        assert "'account-no'" in message
+        assert "column 1" in message and "column 2" in message
+
+    def test_missing_and_ambiguous_headers_reported_together(self, supervisor):
+        """One upload lists every header problem, not just the first."""
+        csv_data = (
+            "account,account_no,meter_serial_number,reading_date,current_reading\n"
+            "A,B,M,2026-01-15,15.000\n"
+        ).encode("utf-8")
+        with pytest.raises(ValidationError) as exc:
+            ReadingImportService.preview_import(
+                io.BytesIO(csv_data), "readings_dup.csv", supervisor
+            )
+        message = exc.value.messages[0]
+        assert "Missing required CSV headers: billing_period." in message
+        assert "Ambiguous CSV headers for 'account_number'" in message
+
+    def test_duplicate_remarks_column_does_not_block_import(
+        self, supervisor, sample_account_and_meter
+    ):
+        """Remarks feeds no validation, so a spare notes column is not fatal."""
+        account, meter = sample_account_and_meter
+        csv_data = (
+            "account_number,meter_serial_number,billing_period,reading_date,"
+            "current_reading,remarks,notes\n"
+            f"{account.account_number},{meter.serial_number},2026-01,"
+            "2026-01-15,15.000,Canonical,Ignored\n"
+        ).encode("utf-8")
+
+        batch = ReadingImportService.preview_import(
+            io.BytesIO(csv_data), "readings_remarks.csv", supervisor
+        )
+        assert batch.valid_rows_count == 1
+        assert batch.rows.first().remarks == "Canonical"
+
+    @pytest.mark.parametrize(
+        "canon,alias",
+        [
+            ("account_number", "account"),
+            ("account_number", "account_no"),
+            ("meter_serial_number", "meter_serial"),
+            ("meter_serial_number", "meter_number"),
+            ("meter_serial_number", "serial_number"),
+            ("billing_period", "period"),
+            ("reading_date", "date"),
+            ("current_reading", "reading"),
+            ("remarks", "remark"),
+            ("remarks", "notes"),
+        ],
+    )
+    def test_documented_aliases_resolve(
+        self, supervisor, sample_account_and_meter, canon, alias
+    ):
+        """Every alias in REQUIRED_HEADERS still satisfies its field."""
+        account, meter = sample_account_and_meter
+        values = {
+            "account_number": account.account_number,
+            "meter_serial_number": meter.serial_number,
+            "billing_period": "2026-01",
+            "reading_date": "2026-01-15",
+            "current_reading": "15.000",
+            "remarks": "Ok",
+        }
+        headers = [alias if name == canon else name for name in values]
+        csv_data = (",".join(headers) + "\n" + ",".join(values.values()) + "\n").encode("utf-8")
+
+        batch = ReadingImportService.preview_import(
+            io.BytesIO(csv_data), "readings_alias.csv", supervisor
+        )
+        assert batch.valid_rows_count == 1
+        assert batch.error_rows_count == 0
+
     def test_utf8_sig_bom_supported(self, supervisor, sample_account_and_meter):
         account, meter = sample_account_and_meter
         csv_data = (

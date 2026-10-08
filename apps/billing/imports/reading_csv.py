@@ -47,6 +47,35 @@ def validate_file_metadata(
         )
 
 
+def _find_column(
+    header_map: dict[int, str],
+    raw_headers: list[str],
+    canon: str,
+    aliases: list[str],
+    strict: bool = True,
+) -> tuple[Optional[int], Optional[str]]:
+    """Return ``(column_index_or_None, error_or_None)`` for one field.
+
+    An exact ``canon`` match outranks any alias, so a file carrying both the
+    canonical header and a friendly one uses the canonical column. Only a tie
+    between two aliases is unresolvable, and that is reported as an error naming
+    the operator's own headers rather than guessing.
+
+    ``strict`` fields reject an unresolvable tie; optional ones (``remarks``,
+    which feeds no validation) take the leftmost match instead, so a spare notes
+    column cannot block an otherwise-valid upload.
+    """
+    matches = [idx for idx, name in header_map.items() if name in aliases]
+    exact = [idx for idx in matches if header_map[idx] == canon]
+    found = exact or matches
+    if not found:
+        return None, None
+    if len(found) == 1 or not strict:
+        return found[0], None
+    listed = ", ".join(f"column {i + 1} ('{raw_headers[i].strip()}')" for i in sorted(found))
+    return None, f"Ambiguous CSV headers for '{canon}': {listed}. Keep exactly one of them."
+
+
 def parse_csv_content(content_bytes: bytes):
     """Decode CSV content and return its reader plus canonical column mapping."""
     try:
@@ -74,26 +103,23 @@ def parse_csv_content(content_bytes: bytes):
 
     field_to_col = {}
     missing = []
+    ambiguous = []
     for canon, aliases in REQUIRED_HEADERS.items():
-        found_col = next(
-            (idx for idx, norm_name in header_map.items() if norm_name in aliases),
-            None,
-        )
-        if found_col is None:
+        found_col, error = _find_column(header_map, raw_headers, canon, aliases)
+        if error:
+            ambiguous.append(error)
+        elif found_col is None:
             missing.append(canon)
         else:
             field_to_col[canon] = found_col
 
-    if missing:
-        raise ValidationError(f"Missing required CSV headers: {', '.join(missing)}.")
+    problems = [f"Missing required CSV headers: {', '.join(missing)}."] if missing else []
+    problems.extend(ambiguous)
+    if problems:
+        raise ValidationError(" ".join(problems))
 
-    remarks_col = next(
-        (
-            idx
-            for idx, norm_name in header_map.items()
-            if norm_name in ["remarks", "remark", "notes"]
-        ),
-        None,
+    remarks_col, _ = _find_column(
+        header_map, raw_headers, "remarks", ["remarks", "remark", "notes"], strict=False
     )
     return reader, header_map, field_to_col, remarks_col
 
