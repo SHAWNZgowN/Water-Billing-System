@@ -1011,3 +1011,48 @@ class TestImportPreviewAndConfirmation:
         assert batch.status == ReadingImportBatch.Status.PREVIEWED
         assert MeterReading.objects.count() == 0
         assert AuditLog.objects.filter(target_type="billing.ReadingImportBatch").count() == 0
+
+
+@pytest.mark.django_db
+class TestValuesDictContract:
+    def test_build_import_row_rejects_values_missing_required_keys(self, supervisor):
+        from apps.billing.imports.reading_rows import build_import_row
+        from apps.billing.tests.factories import ReadingImportBatchFactory
+
+        batch = ReadingImportBatchFactory.build(uploader=supervisor)
+        values = {
+            "account_number": "ACC-001",
+            "meter_serial_number": "MTR-001",
+            "reading_date": "2026-01-15",
+            "current_reading": "15.000",
+            "remarks": "",
+        }
+        with pytest.raises(ValidationError, match="missing required fields"):
+            build_import_row(
+                batch=batch,
+                row_number=1,
+                raw_data={},
+                values=values,
+                seen_account_periods=set(),
+                abnormal_threshold=Decimal("50.0"),
+            )
+
+    def test_extract_row_values_contains_all_canonical_keys(self):
+        from apps.billing.imports.reading_csv import (
+            REQUIRED_HEADERS,
+            extract_row,
+            parse_csv_content,
+        )
+
+        content = (
+            b"account_number,meter_serial_number,billing_period,"
+            b"reading_date,current_reading,remarks\n"
+            b"ACC-001,MTR-001,2026-01,2026-01-15,15.000,ok\n"
+        )
+        reader, header_map, field_to_col, remarks_col = parse_csv_content(content)
+        _, values = extract_row(next(reader), header_map, field_to_col, remarks_col)
+        assert set(values) == set(REQUIRED_HEADERS) | {"remarks"}
+
+        _, ragged = extract_row(["ACC-001", "MTR-001"], header_map, field_to_col, remarks_col)
+        assert set(ragged) == set(REQUIRED_HEADERS) | {"remarks"}
+        assert ragged["billing_period"] == ""
