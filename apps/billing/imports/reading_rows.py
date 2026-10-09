@@ -11,6 +11,8 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
+from django.core.exceptions import ValidationError
+
 from ..models import (
     Meter,
     MeterReading,
@@ -18,6 +20,7 @@ from ..models import (
     ReadingImportRow,
     WaterAccount,
 )
+from .reading_csv import REQUIRED_HEADERS
 
 PERIOD_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -35,29 +38,44 @@ REQUIRED_FIELD_ERRORS = (
 )
 
 
+REQUIRED_VALUE_KEYS = frozenset(REQUIRED_HEADERS) | {"remarks"}
+
+
+def _require_value_keys(values: dict[str, str]) -> None:
+    missing = REQUIRED_VALUE_KEYS - values.keys()
+    if missing:
+        raise ValidationError(
+            f"Extracted CSV row is missing required fields: {', '.join(sorted(missing))}."
+        )
+
+
 def validate_field_formats(
     values: dict[str, str],
 ) -> tuple[list[str], Optional[date], Optional[Decimal]]:
-    """Return ``(errors, reading_date, current_reading)`` for one extracted row."""
-    errors = [message for field, message in REQUIRED_FIELD_ERRORS if not values[field]]
+    """Return ``(errors, reading_date, current_reading)`` for one extracted row.
 
-    period = values["billing_period"]
+    ``values`` keys are the canonical names from ``REQUIRED_HEADERS`` plus
+    ``remarks`` (see :func:`extract_row`); missing keys read as empty.
+    """
+    errors = [message for field, message in REQUIRED_FIELD_ERRORS if not values.get(field, "")]
+
+    period = values.get("billing_period", "")
     if period and not PERIOD_PATTERN.match(period):
         errors.append(f"Invalid billing period format '{period}'. Expected YYYY-MM.")
 
     parsed_date = None
-    if values["reading_date"]:
+    if values.get("reading_date", ""):
         try:
-            parsed_date = datetime.strptime(values["reading_date"], "%Y-%m-%d").date()
+            parsed_date = datetime.strptime(values.get("reading_date", ""), "%Y-%m-%d").date()
             if parsed_date > date.today():
                 errors.append("Reading date cannot be in the future.")
         except ValueError:
             errors.append(
-                f"Invalid reading date '{values['reading_date']}'. Expected YYYY-MM-DD."
+                f"Invalid reading date '{values.get('reading_date', '')}'. Expected YYYY-MM-DD."
             )
 
     parsed_current = None
-    raw_current = values["current_reading"]
+    raw_current = values.get("current_reading", "")
     if raw_current:
         try:
             candidate = Decimal(raw_current)
@@ -141,14 +159,17 @@ def build_import_row(
 ) -> ReadingImportRow:
     """Validate one extracted CSV row and build its unsaved ``ReadingImportRow``.
 
+    :param values: canonical names from ``REQUIRED_HEADERS`` plus ``remarks``
+        (see :func:`extract_row`); missing keys raise ``ValidationError``.
     ``seen_account_periods`` is updated in place so the caller can detect
     account/period duplicates across the file. The returned row carries the
     diagnostics: ``Status.VALID`` with an empty ``error_message``, or
     ``Status.INVALID`` with every failure joined into ``error_message``.
     """
-    account_number = values["account_number"]
-    meter_serial_number = values["meter_serial_number"]
-    period = values["billing_period"]
+    _require_value_keys(values)
+    account_number = values.get("account_number", "")
+    meter_serial_number = values.get("meter_serial_number", "")
+    period = values.get("billing_period", "")
 
     errors, parsed_date, parsed_current = validate_field_formats(values)
 
@@ -206,5 +227,5 @@ def build_import_row(
         previous_reading=previous_reading,
         consumption=consumption,
         is_abnormal=is_abnormal,
-        remarks=values["remarks"],
+        remarks=values.get("remarks", ""),
     )
