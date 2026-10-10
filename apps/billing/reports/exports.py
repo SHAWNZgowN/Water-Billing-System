@@ -386,4 +386,3 @@ class ExportService:
                 r.rejection_reason,
             ],
         )
-

@@ -57,4 +57,3 @@ class TariffService:
         tariff = candidate_tariffs.first()
         tariff.validate_brackets()
         return tariff
-

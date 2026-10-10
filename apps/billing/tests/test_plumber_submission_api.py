@@ -534,7 +534,7 @@ class TestPlumberMeterReadingSubmissionAPI:
         assert orig_reading.reading_date == date(2026, 1, 15)
 
     def test_missing_tariff_for_period_rejected(self, plumber_client):
-        """Submission for a billing period with no applicable tariff returns 400 with billing_period error.
+        """Submission with no applicable tariff returns 400 with billing_period error.
 
         Closes #32 – testing gap identified during verification of #30.
         The service wraps TariffService.get_tariff_for_period and re-raises
@@ -544,9 +544,7 @@ class TestPlumberMeterReadingSubmissionAPI:
         account = WaterAccountFactory(
             account_number="ACC-NOTARIFF-001", classification=classification
         )
-        meter = MeterFactory(
-            serial_number="MTR-NOTARIFF-001", account=account, is_active=True
-        )
+        meter = MeterFactory(serial_number="MTR-NOTARIFF-001", account=account, is_active=True)
 
         payload = {
             "account_number": account.account_number,

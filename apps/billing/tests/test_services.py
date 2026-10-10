@@ -76,4 +76,3 @@ class TestWaterAccountService:
 
         WaterAccountService.close(account)
         assert account.status == WaterAccount.Status.CLOSED
-
