@@ -90,8 +90,7 @@ def validate_field_formats(
             errors.append("Current reading cannot be negative.")
         elif candidate > MAX_CURRENT_READING:
             errors.append(
-                f"Current reading '{raw_current}' exceeds the maximum of "
-                f"{MAX_CURRENT_READING}."
+                f"Current reading '{raw_current}' exceeds the maximum of {MAX_CURRENT_READING}."
             )
         else:
             parsed_current = candidate
@@ -128,8 +127,7 @@ def resolve_meter(
         errors.append(f"Meter '{meter_serial_number}' is inactive.")
     if account and meter.account_id != account.id:
         errors.append(
-            f"Meter '{meter_serial_number}' does not belong to account "
-            f"'{account.account_number}'."
+            f"Meter '{meter_serial_number}' does not belong to account '{account.account_number}'."
         )
     return meter, errors
 

@@ -31,9 +31,7 @@ def read_content_bytes(file) -> bytes:
     raise ValidationError("Invalid file object provided.")
 
 
-def validate_file_metadata(
-    content_bytes: bytes, original_filename: str, max_size: int
-) -> None:
+def validate_file_metadata(content_bytes: bytes, original_filename: str, max_size: int) -> None:
     """Validate the CSV trust-boundary metadata."""
     if not original_filename or not original_filename.lower().endswith(".csv"):
         raise ValidationError("Only CSV files (.csv) are supported.")

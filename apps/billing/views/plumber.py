@@ -109,9 +109,7 @@ def plumber_submission_view(request):
             if "meter" in detail and "meter_serial_number" not in detail:
                 detail["meter_serial_number"] = detail.pop("meter")
         else:
-            messages = (
-                exc.messages if hasattr(exc, "messages") and exc.messages else [str(exc)]
-            )
+            messages = exc.messages if hasattr(exc, "messages") and exc.messages else [str(exc)]
             detail = {"non_field_errors": messages}
         return Response(detail, status=status.HTTP_400_BAD_REQUEST)
 

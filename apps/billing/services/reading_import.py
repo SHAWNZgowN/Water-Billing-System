@@ -83,9 +83,7 @@ class ReadingImportService:
                 continue
 
             total_rows += 1
-            raw_data, values = extract_row(
-                row_values, header_map, field_to_col, remarks_col
-            )
+            raw_data, values = extract_row(row_values, header_map, field_to_col, remarks_col)
             row = build_import_row(
                 batch=batch,
                 row_number=total_rows,
@@ -178,4 +176,3 @@ class ReadingImportService:
         )
 
         return created_readings
-

@@ -185,9 +185,7 @@ class TestReadingImportValidationBoundary:
             ("remarks", "notes"),
         ],
     )
-    def test_documented_aliases_resolve(
-        self, supervisor, sample_account_and_meter, canon, alias
-    ):
+    def test_documented_aliases_resolve(self, supervisor, sample_account_and_meter, canon, alias):
         """Every alias in REQUIRED_HEADERS still satisfies its field."""
         account, meter = sample_account_and_meter
         values = {
@@ -407,9 +405,7 @@ class TestReadingImportRowValidation:
         )
 
     @pytest.mark.parametrize("cell", ["NaN", "sNaN", "nan", "Infinity", "inf", "-Infinity"])
-    def test_non_finite_current_reading_rejected(
-        self, supervisor, sample_account_and_meter, cell
-    ):
+    def test_non_finite_current_reading_rejected(self, supervisor, sample_account_and_meter, cell):
         account, meter = sample_account_and_meter
         csv_file = create_csv_file(
             [
@@ -429,9 +425,7 @@ class TestReadingImportRowValidation:
         assert f"Invalid current reading '{cell}'." in row.error_message
         assert row.current_reading is None
 
-    def test_non_finite_row_does_not_block_valid_rows(
-        self, supervisor, sample_account_and_meter
-    ):
+    def test_non_finite_row_does_not_block_valid_rows(self, supervisor, sample_account_and_meter):
         account, meter = sample_account_and_meter
         account2 = WaterAccountFactory(account_number="ACC-002", status="active")
         meter2 = MeterFactory(
@@ -543,9 +537,7 @@ class TestReadingImportRowValidation:
         batch = ReadingImportService.preview_import(csv_file, "test.csv", supervisor)
         row = batch.rows.first()
         assert row.status == ReadingImportRow.Status.INVALID
-        assert row.error_message == (
-            "Invalid billing period format '2026-13'. Expected YYYY-MM."
-        )
+        assert row.error_message == ("Invalid billing period format '2026-13'. Expected YYYY-MM.")
 
     def test_ragged_row_missing_columns(self, supervisor, sample_account_and_meter):
         """Short rows lose only the absent columns; trailing extras are ignored."""
@@ -557,9 +549,7 @@ class TestReadingImportRowValidation:
             f"{account.account_number},{meter.serial_number},2026-02,2026-02-15,"
             "25.000,ok,extra\n"
         ).encode("utf-8")
-        batch = ReadingImportService.preview_import(
-            io.BytesIO(csv_data), "ragged.csv", supervisor
-        )
+        batch = ReadingImportService.preview_import(io.BytesIO(csv_data), "ragged.csv", supervisor)
 
         short, long = batch.rows.all()
         assert short.status == ReadingImportRow.Status.INVALID
