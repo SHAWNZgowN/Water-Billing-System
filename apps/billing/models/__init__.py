@@ -14,6 +14,7 @@ from .reading_batch import (
     ReadingImportRow,
     ReadingImportRowQuerySet,
 )
+from .route import Route, RouteAssignment, RouteStop
 from .tariff import Tariff, TariffBracket, TariffQuerySet
 
 __all__ = [
@@ -36,6 +37,9 @@ __all__ = [
     "ReadingImportBatchQuerySet",
     "ReadingImportRow",
     "ReadingImportRowQuerySet",
+    "Route",
+    "RouteAssignment",
+    "RouteStop",
     "Tariff",
     "TariffBracket",
     "TariffQuerySet",
