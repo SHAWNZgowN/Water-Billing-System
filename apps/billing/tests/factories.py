@@ -15,6 +15,9 @@ from apps.billing.models import (
     Payment,
     ReadingImportBatch,
     ReadingImportRow,
+    Route,
+    RouteAssignment,
+    RouteStop,
     Tariff,
     TariffBracket,
     WaterAccount,
@@ -319,3 +322,36 @@ class PaymentFactory(factory.django.DjangoModelFactory):
     receipt_number = factory.Sequence(lambda n: f"OR-2026-{n:05d}")
     posting_user = factory.SubFactory(CashierUserFactory)
     remarks = "Test payment"
+
+
+class RouteFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = Route
+
+    name = factory.Sequence(lambda n: f"Route {n}")
+    description = "Test route"
+    is_active = True
+
+
+class RouteStopFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = RouteStop
+
+    route = factory.SubFactory(RouteFactory)
+    account = factory.SubFactory(WaterAccountFactory)
+    meter = factory.SubFactory(
+        MeterFactory,
+        account=factory.SelfAttribute("..account"),
+    )
+    sequence = factory.Sequence(lambda n: n + 1)
+    is_active = True
+
+
+class RouteAssignmentFactory(factory.django.DjangoModelFactory):
+    class Meta:
+        model = RouteAssignment
+
+    route = factory.SubFactory(RouteFactory)
+    reader = factory.SubFactory(PlumberUserFactory)
+    billing_period = "2026-01"
+    status = RouteAssignment.Status.ACTIVE
