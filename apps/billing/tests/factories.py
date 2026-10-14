@@ -329,6 +329,7 @@ class RouteFactory(factory.django.DjangoModelFactory):
         model = Route
 
     name = factory.Sequence(lambda n: f"Route {n}")
+    code = factory.Sequence(lambda n: f"R-{n:03d}")
     description = "Test route"
     is_active = True
 
