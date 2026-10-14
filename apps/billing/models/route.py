@@ -20,6 +20,9 @@ class Route(models.Model):
     """Staff-managed field-work route grouping water accounts for meter reading."""
 
     name = models.CharField(max_length=100, unique=True)
+    code = models.CharField(
+        max_length=20, unique=True, help_text="Stable short route code, e.g. R-001."
+    )
     description = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -39,7 +42,21 @@ class Route(models.Model):
     def __str__(self):
         return self.name
 
+    def _generate_code(self):
+        base = re.sub(r"[^A-Z0-9]+", "-", (self.name or "").upper()).strip("-")[:20]
+        if not base:
+            base = "R"
+        candidate = base[:20]
+        suffix = 2
+        while Route.objects.filter(code=candidate).exclude(pk=self.pk).exists():
+            tail = f"-{suffix}"
+            candidate = f"{base[: 20 - len(tail)]}{tail}"
+            suffix += 1
+        return candidate
+
     def save(self, *args, **kwargs):
+        if not self.code:
+            self.code = self._generate_code()
         self.full_clean()
         super().save(*args, **kwargs)
 

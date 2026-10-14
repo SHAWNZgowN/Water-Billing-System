@@ -11,6 +11,7 @@ from .reading import (
     PlumberTariffSummarySerializer,
 )
 from .tariff import TariffBracketSerializer, TariffSerializer
+from .worklist import WorklistAssignmentSerializer, WorklistStopSerializer
 
 __all__ = [
     "AccountClassificationSerializer",
@@ -25,4 +26,6 @@ __all__ = [
     "TariffBracketSerializer",
     "TariffSerializer",
     "WaterAccountSerializer",
+    "WorklistAssignmentSerializer",
+    "WorklistStopSerializer",
 ]

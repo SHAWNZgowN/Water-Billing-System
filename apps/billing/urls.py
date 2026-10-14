@@ -14,6 +14,7 @@ from .views.plumber import (
     plumber_smoke_test,
     plumber_submission_view,
 )
+from .views.worklist import plumber_worklist_detail_view, plumber_worklist_view
 
 router = DefaultRouter()
 router.register(r"payments", PaymentViewSet, basename="payment")
@@ -27,6 +28,12 @@ urlpatterns = [
     path("plumber/smoke/", plumber_smoke_test, name="plumber-smoke"),
     path("plumber/submission/", plumber_submission_view, name="plumber-submission"),
     path("plumber/readings/", plumber_submission_view, name="plumber-readings"),
+    path("plumber/worklist/", plumber_worklist_view, name="plumber-worklist"),
+    path(
+        "plumber/worklist/<int:assignment_id>/",
+        plumber_worklist_detail_view,
+        name="plumber-worklist-detail",
+    ),
     path(
         "plumber/readings/<int:reading_id>/image/",
         plumber_reading_image_view,

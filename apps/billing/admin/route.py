@@ -14,9 +14,9 @@ class RouteStopInline(admin.TabularInline):
 
 @admin.register(Route)
 class RouteAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
-    list_display = ("name", "is_active", "stop_count", "created_at", "updated_at")
+    list_display = ("code", "name", "is_active", "stop_count", "created_at", "updated_at")
     list_filter = ("is_active",)
-    search_fields = ("name", "description")
+    search_fields = ("code", "name", "description")
     readonly_fields = ("created_at", "updated_at")
     inlines = [RouteStopInline]
 
