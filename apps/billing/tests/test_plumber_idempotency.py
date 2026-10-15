@@ -16,10 +16,20 @@ from apps.billing.tests.factories import (
     AccountClassificationFactory,
     MeterFactory,
     PlumberUserFactory,
+    RouteAssignmentFactory,
+    RouteFactory,
+    RouteStopFactory,
     TariffBracketFactory,
     TariffFactory,
     WaterAccountFactory,
 )
+
+
+def _assign(plumber, account, meter, period="2026-01"):
+    route = RouteFactory()
+    RouteStopFactory(route=route, account=account, meter=meter, sequence=1)
+    RouteAssignmentFactory(route=route, reader=plumber, billing_period=period)
+    return route
 
 
 @pytest.fixture
@@ -61,7 +71,7 @@ def other_plumber_client(other_plumber):
 
 
 @pytest.fixture
-def billing_setup(db):
+def billing_setup(db, plumber, other_plumber):
     """Sets up classification, progressive tariff, account, and meter."""
     classification = AccountClassificationFactory(name="Residential Standard")
     tariff = TariffFactory(
@@ -108,6 +118,10 @@ def billing_setup(db):
         is_active=True,
     )
 
+    _assign(plumber, account, meter)
+    _assign(other_plumber, account_2, meter_2)
+    # Allow cross-user duplicate-period test to reach 400 (not 403).
+    _assign(other_plumber, account, meter)
     return {
         "classification": classification,
         "tariff": tariff,
@@ -470,7 +484,7 @@ class TestPlumberIdempotentSubmission:
         assert r1.pk != r2.pk
 
     def test_failed_transaction_does_not_reserve_submission_uuid(
-        self, plumber_client, billing_setup, monkeypatch
+        self, plumber_client, billing_setup, plumber, monkeypatch
     ):
         """A failed submission rolls back cleanly without reserving the submission UUID."""
         account = billing_setup["account"]
@@ -498,7 +512,7 @@ class TestPlumberIdempotentSubmission:
 
         with pytest.raises(RuntimeError):
             ReadingSubmissionService.submit_reading(
-                submitting_user=PlumberUserFactory(),
+                submitting_user=plumber,
                 account=account,
                 meter=meter,
                 billing_period="2026-01",

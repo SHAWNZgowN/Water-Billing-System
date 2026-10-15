@@ -102,6 +102,7 @@ def _build_entries(assignments):
                 current_reading = current.current_reading
                 consumption = current.consumption
                 is_abnormal = current.is_abnormal
+                meter_condition = current.meter_condition
                 has_image = bool(current.meter_image and current.meter_image.name)
                 image_url = (
                     reverse("plumber-reading-image", kwargs={"reading_id": current.pk})
@@ -118,6 +119,7 @@ def _build_entries(assignments):
                 current_reading = None
                 consumption = None
                 is_abnormal = False
+                meter_condition = None
                 has_image = False
                 image_url = None
             account = stop.account
@@ -141,6 +143,7 @@ def _build_entries(assignments):
                     "current_reading": current_reading,
                     "consumption": consumption,
                     "is_abnormal": is_abnormal,
+                    "meter_condition": meter_condition,
                     "has_image": has_image,
                     "image_url": image_url,
                 }

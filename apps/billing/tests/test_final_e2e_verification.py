@@ -31,11 +31,22 @@ from apps.billing.tests.factories import (
     CashierUserFactory,
     MeterFactory,
     PlumberUserFactory,
+    RouteAssignmentFactory,
+    RouteFactory,
+    RouteStopFactory,
     SupervisorUserFactory,
     TariffBracketFactory,
     TariffFactory,
     WaterAccountFactory,
 )
+
+
+def _assign_reader(plumber, account, meter, periods):
+    route = RouteFactory()
+    RouteStopFactory(route=route, account=account, meter=meter, sequence=1)
+    for period in periods:
+        RouteAssignmentFactory(route=route, reader=plumber, billing_period=period)
+    return route
 
 
 def create_test_image(format="JPEG", size=(100, 100), color="blue", filename=None):
@@ -85,7 +96,7 @@ def admin_user():
 
 
 @pytest.fixture
-def e2e_billing_env(db):
+def e2e_billing_env(db, plumber_user, other_plumber_user):
     """Sets up classification, progressive tariff, account, and meter."""
     classification = AccountClassificationFactory(name="Residential E2E")
     tariff = TariffFactory(
@@ -128,6 +139,9 @@ def e2e_billing_env(db):
         initial_reading=Decimal("10.000"),
         is_active=True,
     )
+    periods = [f"2026-{m:02d}" for m in range(1, 13)]
+    _assign_reader(plumber_user, account, meter, periods)
+    _assign_reader(other_plumber_user, account, meter, periods)
     return {
         "classification": classification,
         "tariff": tariff,
@@ -574,6 +588,7 @@ class TestSecurityHardeningAndDataIsolation:
             account=acct2,
             initial_reading=Decimal("10.000"),
         )
+        _assign_reader(other_plumber_user, acct2, meter2, ["2026-07"])
         client2 = APIClient()
         token2 = client2.post(
             reverse("token-obtain-pair"),
