@@ -12,10 +12,21 @@ from apps.billing.tests.factories import (
     AccountClassificationFactory,
     MeterFactory,
     PlumberUserFactory,
+    RouteAssignmentFactory,
+    RouteFactory,
+    RouteStopFactory,
     TariffBracketFactory,
     TariffFactory,
     WaterAccountFactory,
 )
+
+
+def _assign_reader(plumber, account, meter, periods):
+    route = RouteFactory()
+    RouteStopFactory(route=route, account=account, meter=meter, sequence=1)
+    for period in periods:
+        RouteAssignmentFactory(route=route, reader=plumber, billing_period=period)
+    return route
 
 
 @pytest.fixture
@@ -29,7 +40,7 @@ def other_plumber_user():
 
 
 @pytest.fixture
-def setup_reading_environment(db):
+def setup_reading_environment(db, plumber_user, other_plumber_user):
     classification = AccountClassificationFactory(name="Residential Throttle")
     tariff = TariffFactory(
         classification=classification,
@@ -52,6 +63,9 @@ def setup_reading_environment(db):
         account=account,
         initial_reading=Decimal("10.000"),
     )
+    periods = [f"2026-{m:02d}" for m in range(1, 13)]
+    _assign_reader(plumber_user, account, meter, periods)
+    _assign_reader(other_plumber_user, account, meter, periods)
     return {
         "classification": classification,
         "tariff": tariff,

@@ -52,6 +52,14 @@ class MeterReading(models.Model):
         HELD = "held", "Held"
         REJECTED = "rejected", "Rejected"
 
+    class MeterCondition(models.TextChoices):
+        NORMAL = "normal", "Normal"
+        DAMAGED = "damaged", "Damaged"
+        LEAKING = "leaking", "Leaking"
+        INACCESSIBLE = "inaccessible", "Inaccessible"
+        SUSPECTED_TAMPERING = "suspected_tampering", "Suspected Tampering"
+        OTHER = "other", "Other"
+
     account = models.ForeignKey(
         WaterAccount,
         on_delete=models.PROTECT,
@@ -120,6 +128,20 @@ class MeterReading(models.Model):
         default=False,
         db_index=True,
         help_text="Flagged if consumption exceeds configurable threshold.",
+    )
+    meter_condition = models.CharField(
+        max_length=20,
+        choices=MeterCondition.choices,
+        default=MeterCondition.NORMAL,
+        help_text="Observational meter condition; does not affect billing.",
+    )
+    route_stop = models.ForeignKey(
+        "billing.RouteStop",
+        on_delete=models.PROTECT,
+        related_name="readings",
+        null=True,
+        blank=True,
+        help_text="Assigned route stop for API submissions; null for imports/history.",
     )
     status = models.CharField(
         max_length=20,
@@ -210,6 +232,16 @@ class MeterReading(models.Model):
             if self.meter.account_id != self.account_id:
                 raise ValidationError({"meter": "Meter does not belong to the specified account."})
 
+        # Validate route stop consistency when linked (observational link only)
+        if self.route_stop_id:
+            if (
+                self.route_stop.account_id != self.account_id
+                or self.route_stop.meter_id != self.meter_id
+            ):
+                raise ValidationError(
+                    {"route_stop": "Route stop does not match the reading account/meter."}
+                )
+
         # Rejection requires a reason
         if self.status == self.Status.REJECTED:
             if not self.rejection_reason or not self.rejection_reason.strip():
@@ -234,6 +266,8 @@ class MeterReading(models.Model):
                     "client_submission_id",
                     "canonical_payload_hash",
                     "meter_image",
+                    "meter_condition",
+                    "route_stop_id",
                     "status",
                 )
                 .first()
@@ -255,6 +289,8 @@ class MeterReading(models.Model):
                     or self.client_submission_id != orig["client_submission_id"]
                     or self.canonical_payload_hash != orig["canonical_payload_hash"]
                     or current_img != orig_img
+                    or self.meter_condition != orig["meter_condition"]
+                    or self.route_stop_id != orig["route_stop_id"]
                 ):
                     raise ValidationError("Original imported reading values cannot be modified.")
 

@@ -33,11 +33,22 @@ from apps.billing.tests.factories import (
     CashierUserFactory,
     MeterFactory,
     PlumberUserFactory,
+    RouteAssignmentFactory,
+    RouteFactory,
+    RouteStopFactory,
     SupervisorUserFactory,
     TariffBracketFactory,
     TariffFactory,
     WaterAccountFactory,
 )
+
+
+def _assign_reader(plumber, account, meter, periods):
+    route = RouteFactory()
+    RouteStopFactory(route=route, account=account, meter=meter, sequence=1)
+    for period in periods:
+        RouteAssignmentFactory(route=route, reader=plumber, billing_period=period)
+    return route
 
 
 def create_test_image(format="JPEG", size=(100, 100), color="blue", filename=None):
@@ -129,7 +140,7 @@ def cashier_client(cashier):
 
 
 @pytest.fixture
-def billing_setup(db):
+def billing_setup(db, plumber):
     """Sets up classification, progressive tariff, account, and meter."""
     classification = AccountClassificationFactory(name="Residential Standard")
     tariff = TariffFactory(
@@ -173,6 +184,12 @@ def billing_setup(db):
         account=account,
         initial_reading=Decimal("10.000"),
         is_active=True,
+    )
+    _assign_reader(
+        plumber,
+        account,
+        meter,
+        [f"2026-{m:02d}" for m in range(1, 13)],
     )
     return {
         "classification": classification,

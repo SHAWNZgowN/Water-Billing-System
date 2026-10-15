@@ -20,11 +20,22 @@ from apps.billing.tests.factories import (
     MeterFactory,
     MeterReadingFactory,
     PlumberUserFactory,
+    RouteAssignmentFactory,
+    RouteFactory,
+    RouteStopFactory,
     SupervisorUserFactory,
     TariffBracketFactory,
     TariffFactory,
     WaterAccountFactory,
 )
+
+
+def _assign_reader(plumber, account, meter, periods):
+    route = RouteFactory()
+    RouteStopFactory(route=route, account=account, meter=meter, sequence=1)
+    for period in periods:
+        RouteAssignmentFactory(route=route, reader=plumber, billing_period=period)
+    return route
 
 
 @pytest.fixture
@@ -62,7 +73,7 @@ def admin_client():
 
 
 @pytest.fixture
-def billing_setup(db):
+def billing_setup(db, plumber):
     """Sets up classification, tariff with progressive brackets, account, and meter."""
     classification = AccountClassificationFactory(name="Residential Standard")
     tariff = TariffFactory(
@@ -99,6 +110,7 @@ def billing_setup(db):
         initial_reading=Decimal("10.000"),
         is_active=True,
     )
+    _assign_reader(plumber, account, meter, [f"2026-{m:02d}" for m in range(1, 13)])
     return {
         "classification": classification,
         "tariff": tariff,
@@ -533,7 +545,7 @@ class TestPlumberMeterReadingSubmissionAPI:
         assert orig_reading.current_reading == Decimal("20.000")
         assert orig_reading.reading_date == date(2026, 1, 15)
 
-    def test_missing_tariff_for_period_rejected(self, plumber_client):
+    def test_missing_tariff_for_period_rejected(self, plumber_client, plumber):
         """Submission with no applicable tariff returns 400 with billing_period error.
 
         Closes #32 – testing gap identified during verification of #30.
@@ -545,6 +557,7 @@ class TestPlumberMeterReadingSubmissionAPI:
             account_number="ACC-NOTARIFF-001", classification=classification
         )
         meter = MeterFactory(serial_number="MTR-NOTARIFF-001", account=account, is_active=True)
+        _assign_reader(plumber, account, meter, ["2026-01"])
 
         payload = {
             "account_number": account.account_number,

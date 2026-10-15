@@ -37,6 +37,7 @@ class WorklistStopSerializer(serializers.Serializer):
         max_digits=10, decimal_places=3, read_only=True, allow_null=True, default=None
     )
     is_abnormal = serializers.BooleanField(read_only=True, default=False)
+    meter_condition = serializers.CharField(read_only=True, allow_null=True, default=None)
     has_image = serializers.BooleanField(read_only=True, default=False)
     image_url = serializers.CharField(read_only=True, allow_null=True, default=None)
 

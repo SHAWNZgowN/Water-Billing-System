@@ -94,11 +94,14 @@ def plumber_submission_view(request):
             current_reading=validated["current_reading"],
             remarks=validated.get("remarks", ""),
             meter_image=validated.get("meter_image"),
+            meter_condition=validated.get("meter_condition", "normal"),
             client_submission_id=validated.get("client_submission_id"),
             check_permission=False,  # Already enforced by DRF permission_classes
         )
     except ReadingSubmissionConflictError as exc:
         return Response(exc.detail, status=status.HTTP_409_CONFLICT)
+    except PermissionDenied as exc:
+        return Response({"detail": str(exc) or "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
     except DjangoValidationError as exc:
         # Translate domain validation failures into the existing
         # field-specific 400 response shape at the HTTP entry point.

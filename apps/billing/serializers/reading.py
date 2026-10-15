@@ -42,6 +42,19 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
         default="",
         help_text="Optional field notes or physical conditions.",
     )
+    meter_condition = serializers.ChoiceField(
+        choices=[
+            "normal",
+            "damaged",
+            "leaking",
+            "inaccessible",
+            "suspected_tampering",
+            "other",
+        ],
+        required=False,
+        default="normal",
+        help_text="Observational meter condition; defaults to normal.",
+    )
     meter_image = serializers.ImageField(
         required=False,
         allow_null=True,
@@ -134,6 +147,8 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     previous_reading = serializers.DecimalField(max_digits=10, decimal_places=3, read_only=True)
     consumption = serializers.DecimalField(max_digits=10, decimal_places=3, read_only=True)
     is_abnormal = serializers.BooleanField(read_only=True)
+    meter_condition = serializers.CharField(read_only=True)
+    route_stop_id = serializers.IntegerField(read_only=True, allow_null=True, required=False)
     remarks = serializers.CharField(read_only=True)
     tariff = PlumberTariffSummarySerializer(read_only=True)
     estimated_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
@@ -166,6 +181,8 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
             "previous_reading": reading.previous_reading,
             "consumption": reading.consumption,
             "is_abnormal": reading.is_abnormal,
+            "meter_condition": reading.meter_condition,
+            "route_stop_id": reading.route_stop_id,
             "remarks": reading.remarks,
             "tariff": (
                 {

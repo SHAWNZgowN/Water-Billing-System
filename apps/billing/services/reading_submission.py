@@ -23,7 +23,7 @@ from django.db import IntegrityError, transaction
 from django.db.models.fields.files import FieldFile
 
 from ..models import AuditLog, Meter, MeterReading, Tariff, WaterAccount
-from ..permissions import is_plumber_or_admin
+from ..permissions import is_admin, is_plumber_or_admin
 from .tariff import TariffService
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,7 @@ class ReadingSubmissionService:
         current_reading: Decimal,
         remarks: str = "",
         meter_image=None,
+        meter_condition: str = "normal",
         client_submission_id: Optional[uuid.UUID] = None,
         check_permission: bool = True,
     ) -> ReadingSubmissionResult:
@@ -100,6 +101,13 @@ class ReadingSubmissionService:
         if check_permission and not is_plumber_or_admin(submitting_user):
             raise PermissionDenied("Only plumbers or administrators can submit meter readings.")
 
+        normalized_condition = (meter_condition or "normal").strip().lower()
+        valid_conditions = {choice for choice, _label in MeterReading.MeterCondition.choices}
+        if normalized_condition not in valid_conditions:
+            raise ValidationError(
+                {"meter_condition": f"Invalid meter condition '{meter_condition}'."}
+            )
+
         # Stateful resolution owned here so the DRF serializer stays
         # transport-only (parsing + primitive validation + image checks).
         account = account or cls.resolve_account(account_number)
@@ -114,10 +122,12 @@ class ReadingSubmissionService:
             current_reading=current_reading,
             remarks=remarks,
             image_hash=image_hash,
+            meter_condition=normalized_condition,
         )
         payload_hash = cls.compute_canonical_payload_hash(canonical_payload)
 
-        # Pre-check for existing submission by this user
+        # Pre-check for existing submission by this user (retry-safe replay
+        # without re-enforcing assignment so timeout retries stay safe).
         replay = cls.replay_existing_submission(
             submitting_user, client_submission_id, canonical_payload
         )
@@ -140,6 +150,11 @@ class ReadingSubmissionService:
             raise ValidationError(
                 {"meter_serial_number": f"Meter '{meter.serial_number}' is inactive."}
             )
+
+        # Assignment-aware authorization at the shared service boundary.
+        route_stop = cls.resolve_assigned_route_stop(
+            submitting_user, account, meter, billing_period
+        )
 
         # Ensure duplicate account and billing period does not exist
         if MeterReading.objects.filter(account=account, billing_period=billing_period).exists():
@@ -203,6 +218,7 @@ class ReadingSubmissionService:
         calc_result = tariff.calculate_charges(consumption)
 
         # Create Pending MeterReading with client_submission_id and payload hash
+        # meter_condition is observational only: never alters abnormal/review/billability.
         reading = MeterReading(
             account=account,
             meter=meter,
@@ -213,6 +229,8 @@ class ReadingSubmissionService:
             consumption=consumption,
             remarks=remarks or "",
             meter_image=meter_image,
+            meter_condition=normalized_condition,
+            route_stop=route_stop,
             submitting_user=submitting_user,
             batch=None,
             client_submission_id=client_submission_id,
@@ -262,6 +280,43 @@ class ReadingSubmissionService:
             return Meter.objects.select_related("account").get(serial_number=resolved_serial)
         except Meter.DoesNotExist:
             raise ValidationError({"meter_serial_number": f"Meter '{resolved_serial}' not found."})
+
+    @staticmethod
+    def resolve_assigned_route_stop(submitting_user, account, meter, billing_period):
+        """Resolve the active assigned route stop or enforce the 403 boundary.
+
+        Plumbers must have an active Route Assignment for the billing period
+        whose route contains an active Route Stop matching account/meter.
+        Administrators keep operational support access: link the stop when one
+        matches, otherwise proceed without a link (imports/history stay valid).
+        """
+        # Deferred imports avoid a service/model cycle at module load.
+        from ..models import RouteAssignment, RouteStop
+
+        assigned_route_ids = RouteAssignment.objects.filter(
+            reader=submitting_user,
+            billing_period=billing_period,
+            status=RouteAssignment.Status.ACTIVE,
+        ).values_list("route_id", flat=True)
+        stop = (
+            RouteStop.objects.filter(
+                route_id__in=assigned_route_ids,
+                account=account,
+                meter=meter,
+                is_active=True,
+            )
+            .select_related("route")
+            .order_by("route_id", "sequence")
+            .first()
+        )
+        if is_admin(submitting_user):
+            return stop
+        if stop is None:
+            raise PermissionDenied(
+                "Account/meter is not part of your active assigned route stops "
+                f"for billing period '{billing_period}'."
+            )
+        return stop
 
     @classmethod
     def replay_existing_submission(
@@ -337,6 +392,8 @@ class ReadingSubmissionService:
                         "previous_reading": str(reading.previous_reading),
                         "consumption": str(reading.consumption),
                         "is_abnormal": reading.is_abnormal,
+                        "meter_condition": reading.meter_condition,
+                        "route_stop_id": reading.route_stop_id,
                         "status": reading.status,
                         "client_submission_id": (
                             str(client_submission_id) if client_submission_id else None
@@ -426,6 +483,7 @@ class ReadingSubmissionService:
         current_reading: Decimal | str | float,
         remarks: str = "",
         image_hash: Optional[str] = None,
+        meter_condition: str = "normal",
     ) -> dict:
         """Create a normalized canonical representation of a meter reading submission payload."""
         date_str = str(reading_date)
@@ -440,6 +498,7 @@ class ReadingSubmissionService:
             "current_reading": str(quantized_reading),
             "remarks": (str(remarks) if remarks else "").strip(),
             "image_hash": str(image_hash).strip() if image_hash else "",
+            "meter_condition": (str(meter_condition or "normal").strip().lower() or "normal"),
         }
 
     @staticmethod
@@ -491,6 +550,10 @@ class ReadingSubmissionService:
         if reading_quantized != payload_quantized:
             return False
         if (reading.remarks or "").strip() != canonical_payload["remarks"]:
+            return False
+        # Meter condition participates in idempotency: changed condition conflicts.
+        expected_condition = (canonical_payload.get("meter_condition") or "normal").strip().lower()
+        if (reading.meter_condition or "normal") != expected_condition:
             return False
 
         has_reading_image = bool(reading.meter_image and reading.meter_image.name)
