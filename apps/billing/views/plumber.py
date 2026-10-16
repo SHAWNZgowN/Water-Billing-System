@@ -77,6 +77,17 @@ def plumber_submission_view(request):
         400 on validation errors, 401/403 on auth failures, 409 on
         ``ReadingSubmissionConflictError``, 429 when throttled.
     """
+    return process_plumber_submission(request)
+
+
+def process_plumber_submission(request):
+    """Shared POST handler for plumber reading submission.
+
+    Used by both the ``plumber-submission`` endpoint and the ``plumber-readings``
+    collection endpoint so the two submission aliases stay behavior-identical
+    (validation, idempotency replay/conflict, assignment authorization,
+    throttling scope). Returns the DRF ``Response`` for the request.
+    """
     serializer = PlumberReadingSubmissionSerializer(
         data=request.data,
         context={"request": request},

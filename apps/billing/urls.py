@@ -6,6 +6,10 @@ from .views.billing_reads import (
     bill_statement_view,
     smoke_test,
 )
+from .views.history import (
+    plumber_reading_detail_view,
+    plumber_readings_collection_view,
+)
 from .views.payments import PaymentViewSet, payment_receipt_view
 from .views.plumber import (
     ThrottledTokenObtainPairView,
@@ -27,7 +31,12 @@ urlpatterns = [
     # Plumber Endpoints
     path("plumber/smoke/", plumber_smoke_test, name="plumber-smoke"),
     path("plumber/submission/", plumber_submission_view, name="plumber-submission"),
-    path("plumber/readings/", plumber_submission_view, name="plumber-readings"),
+    path("plumber/readings/", plumber_readings_collection_view, name="plumber-readings"),
+    path(
+        "plumber/readings/<int:reading_id>/",
+        plumber_reading_detail_view,
+        name="plumber-reading-detail",
+    ),
     path("plumber/worklist/", plumber_worklist_view, name="plumber-worklist"),
     path(
         "plumber/worklist/<int:assignment_id>/",
