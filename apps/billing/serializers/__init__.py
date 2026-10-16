@@ -3,6 +3,7 @@
 from .account import AccountClassificationSerializer, WaterAccountSerializer
 from .bill import BillSerializer
 from .customer import CustomerSerializer
+from .history import ReadingHistorySerializer
 from .meter import MeterSerializer
 from .payment import PaymentCreateSerializer, PaymentSerializer
 from .reading import (
@@ -23,6 +24,7 @@ __all__ = [
     "PlumberReadingResponseSerializer",
     "PlumberReadingSubmissionSerializer",
     "PlumberTariffSummarySerializer",
+    "ReadingHistorySerializer",
     "TariffBracketSerializer",
     "TariffSerializer",
     "WaterAccountSerializer",

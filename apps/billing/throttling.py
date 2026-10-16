@@ -39,3 +39,18 @@ class PlumberSubmissionRateThrottle(UserRateThrottle):
         if self.scope in rates and rates[self.scope] is not None:
             return rates[self.scope]
         return "120/hour"
+
+
+class PlumberUnsafeMethodThrottle(PlumberSubmissionRateThrottle):
+    """Submission throttle that exempts safe history reads.
+
+    Shares the ``plumber_submission`` scope (and therefore the per-user bucket)
+    with :class:`PlumberSubmissionRateThrottle` so POST submissions through the
+    ``plumber-readings`` collection alias count exactly like submissions through
+    ``plumber-submission``. GET history/detail reads never consume the budget.
+    """
+
+    def allow_request(self, request, view):
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return True
+        return super().allow_request(request, view)
