@@ -1,10 +1,13 @@
+import io
 import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 from django.conf import settings
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -704,3 +707,86 @@ class TestPlumberMeterReadingSubmissionAPI:
         approved = ReadingReviewService.approve_reading(reading=reading, supervisor=supervisor)
         assert approved.status == MeterReading.Status.APPROVED
         assert approved.reviewed_by == supervisor
+
+
+def _image_bytes(content: bytes | None = None) -> bytes:
+    """Deterministic PNG bytes so idempotent retries hash identically."""
+    if content is None:
+        buffer = io.BytesIO()
+        Image.new("RGB", (100, 100), color="blue").save(buffer, format="PNG")
+        content = buffer.getvalue()
+    return content
+
+
+def _image_upload(content: bytes) -> SimpleUploadedFile:
+    return SimpleUploadedFile("meter.png", content, content_type="image/png")
+
+
+def _image_submission_payload(billing_setup, sub_uuid: str, image_bytes: bytes | None) -> dict:
+    account = billing_setup["account"]
+    meter = billing_setup["meter"]
+    payload = {
+        "account_number": account.account_number,
+        "meter_serial_number": meter.serial_number,
+        "billing_period": "2026-06",
+        "reading_date": "2026-06-15",
+        "current_reading": "25.000",
+        "client_submission_id": sub_uuid,
+    }
+    if image_bytes is not None:
+        payload["meter_image"] = _image_upload(image_bytes)
+    return payload
+
+
+@pytest.mark.django_db
+class TestSubmissionImageReference:
+    """Issue #51: submission response references the permission-checked image endpoint."""
+
+    @pytest.fixture(autouse=True)
+    def _isolated_media_root(self, tmp_path, settings):
+        """Keep images uploaded by these tests out of the repo ``media/`` directory."""
+        settings.MEDIA_ROOT = tmp_path
+
+    def test_with_image_returns_permission_checked_endpoint_not_storage_url(
+        self, plumber_client, billing_setup
+    ):
+        payload = _image_submission_payload(billing_setup, str(uuid.uuid4()), _image_bytes())
+        resp = plumber_client.post(reverse("plumber-submission"), payload, format="multipart")
+        assert resp.status_code == status.HTTP_201_CREATED
+        data = resp.json()
+        expected = reverse("plumber-reading-image", kwargs={"reading_id": data["reading_id"]})
+        assert data["meter_image"] == expected
+        assert "/media/" not in data["meter_image"]
+
+    def test_reference_is_fetchable_through_image_endpoint(self, plumber_client, billing_setup):
+        payload = _image_submission_payload(billing_setup, str(uuid.uuid4()), _image_bytes())
+        resp = plumber_client.post(reverse("plumber-submission"), payload, format="multipart")
+        assert resp.status_code == status.HTTP_201_CREATED
+        image_url = resp.json()["meter_image"]
+        assert image_url
+        image_resp = plumber_client.get(image_url)
+        assert image_resp.status_code == status.HTTP_200_OK
+        image_resp.close()
+
+    def test_without_image_returns_null_reference(self, plumber_client, billing_setup):
+        payload = _image_submission_payload(billing_setup, str(uuid.uuid4()), None)
+        resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
+        assert resp.status_code == status.HTTP_201_CREATED
+        assert resp.json()["meter_image"] is None
+
+    def test_identical_idempotent_retry_returns_same_reference(
+        self, plumber_client, billing_setup
+    ):
+        image_bytes = _image_bytes()
+        sub_uuid = str(uuid.uuid4())
+        payload = _image_submission_payload(billing_setup, sub_uuid, image_bytes)
+        resp1 = plumber_client.post(reverse("plumber-submission"), payload, format="multipart")
+        assert resp1.status_code == status.HTTP_201_CREATED
+
+        retry_payload = _image_submission_payload(billing_setup, sub_uuid, image_bytes)
+        resp2 = plumber_client.post(
+            reverse("plumber-submission"), retry_payload, format="multipart"
+        )
+        assert resp2.status_code == status.HTTP_200_OK
+        assert resp2.headers.get("Idempotent-Replay") == "true"
+        assert resp2.json()["meter_image"] == resp1.json()["meter_image"]

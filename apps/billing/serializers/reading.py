@@ -2,6 +2,7 @@ import re
 from datetime import date
 from decimal import Decimal
 
+from django.urls import reverse
 from rest_framework import serializers
 
 from ..validators import validate_meter_reading_image
@@ -196,7 +197,13 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
             ),
             "estimated_amount": calc_result.get("total_amount"),
             "breakdown": calc_result.get("breakdown", []),
-            "meter_image": reading.meter_image.url if reading.meter_image else None,
+            # Permission-checked image endpoint, never raw storage URL
+            # (same reference worklist/history expose).
+            "meter_image": (
+                reverse("plumber-reading-image", kwargs={"reading_id": reading.pk})
+                if reading.meter_image and reading.meter_image.name
+                else None
+            ),
             "client_submission_id": reading.client_submission_id,
             "idempotent_replay": is_replay,
         }
