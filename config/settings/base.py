@@ -19,6 +19,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "drf_spectacular",
     # Local apps
     "apps.billing",
 ]
@@ -103,6 +104,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
 REST_FRAMEWORK = {
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
     ],
@@ -118,6 +120,21 @@ REST_FRAMEWORK = {
     },
     "DEFAULT_PAGINATION_CLASS": None,
     "PAGE_SIZE": None,
+}
+
+# Generated Plumber mobile API contract. The schema is generated from the DRF
+# views/serializers; Swagger UI is a development aid, never the source of truth.
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Cortes WaterWorks Plumber API",
+    "DESCRIPTION": (
+        "Versioned contract for the Meter Reader mobile client covering JWT "
+        "authentication, Route Assignment worklists, ordered Route Stops, Meter "
+        "Reading submission and idempotent retries, reading history, and "
+        "permission-checked meter images."
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
 }
 
 # SimpleJWT Configuration for Mobile Plumber API

@@ -4,6 +4,8 @@ from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import (
@@ -17,6 +19,10 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.serializers import (
+    TokenObtainPairSerializer,
+    TokenRefreshSerializer,
+)
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
@@ -27,6 +33,14 @@ from ..permissions import (
     IsPlumberOrAdministrator,
     is_plumber,
     is_supervisor_or_admin,
+)
+from ..schema import (
+    CONFLICT,
+    FORBIDDEN,
+    NOT_FOUND,
+    THROTTLED,
+    UNAUTHORIZED,
+    VALIDATION_ERROR,
 )
 from ..serializers import (
     PlumberReadingResponseSerializer,
@@ -39,18 +53,48 @@ from ..services import (
 from ..throttling import AuthTokenRateThrottle, PlumberSubmissionRateThrottle
 
 
+@extend_schema_view(
+    post=extend_schema(
+        responses={
+            200: TokenObtainPairSerializer,
+            401: UNAUTHORIZED,
+            429: THROTTLED,
+        },
+        description=(
+            "Obtain a JWT access/refresh pair. Invalid credentials return 401; "
+            "exceeding the per-IP auth throttle returns 429 with Retry-After."
+        ),
+    )
+)
 class ThrottledTokenObtainPairView(TokenObtainPairView):
     """JWT login endpoint protected by IP rate throttling."""
 
     throttle_classes = [AuthTokenRateThrottle]
 
 
+@extend_schema_view(
+    post=extend_schema(
+        responses={
+            200: TokenRefreshSerializer,
+            401: UNAUTHORIZED,
+            429: THROTTLED,
+        },
+        description=(
+            "Exchange a valid refresh token for a new access token. Invalid or "
+            "expired refresh tokens return 401; throttling returns 429."
+        ),
+    )
+)
 class ThrottledTokenRefreshView(TokenRefreshView):
     """JWT token refresh endpoint protected by IP rate throttling."""
 
     throttle_classes = [AuthTokenRateThrottle]
 
 
+@extend_schema(
+    responses={200: OpenApiTypes.OBJECT, 401: UNAUTHORIZED, 403: FORBIDDEN},
+    description="Authenticated Plumber/Administrator connectivity check.",
+)
 @api_view(["GET"])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAuthenticated, IsPlumberOrAdministrator])
@@ -59,6 +103,24 @@ def plumber_smoke_test(request):
     return Response({"status": "ok", "role": "plumber", "user": request.user.username})
 
 
+@extend_schema(
+    request=PlumberReadingSubmissionSerializer,
+    responses={
+        201: PlumberReadingResponseSerializer,
+        200: PlumberReadingResponseSerializer,
+        400: VALIDATION_ERROR,
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+        409: CONFLICT,
+        429: THROTTLED,
+    },
+    description=(
+        "Submit one Meter Reading. Returns 201 on first creation and 200 with "
+        "``Idempotent-Replay: true`` when the same user replays an identical "
+        "``client_submission_id`` payload. Conflicting reuse returns 409 without "
+        "changing the original reading."
+    ),
+)
 @api_view(["POST"])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAuthenticated, IsPlumberOrAdministrator])
@@ -140,6 +202,20 @@ def process_plumber_submission(request):
     return Response(response_serializer.data, status=status_code, headers=headers)
 
 
+@extend_schema(
+    responses={
+        (200, "image/jpeg"): OpenApiTypes.BINARY,
+        (200, "image/png"): OpenApiTypes.BINARY,
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+        404: NOT_FOUND,
+    },
+    description=(
+        "Stream a meter reading image (JPEG or PNG). Allowed for the submitting "
+        "Plumber, Supervisors, and Administrators; other callers receive 403 (401 "
+        "when anonymous). Fetch with the bearer token, not as a public media URL."
+    ),
+)
 @api_view(["GET"])
 @authentication_classes([JWTAuthentication, SessionAuthentication])
 @permission_classes([IsAuthenticated])
