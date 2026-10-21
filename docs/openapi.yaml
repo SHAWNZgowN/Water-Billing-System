@@ -1,0 +1,1403 @@
+openapi: 3.0.3
+info:
+  title: Cortes WaterWorks Plumber API
+  version: 1.0.0
+  description: Versioned contract for the Meter Reader mobile client covering JWT
+    authentication, Route Assignment worklists, ordered Route Stops, Meter Reading
+    submission and idempotent retries, reading history, and permission-checked meter
+    images.
+paths:
+  /api/v1/:
+    get:
+      operationId: root_retrieve
+      description: Protected smoke endpoint. Returns OK for authenticated staff.
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/accounts/{account_number}/unpaid-bills/:
+    get:
+      operationId: accounts_unpaid_bills_retrieve
+      description: API endpoint to query an account's unpaid bills and balance.
+      parameters:
+      - in: path
+        name: account_number
+        schema:
+          type: string
+        required: true
+      tags:
+      - accounts
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/payments/:
+    get:
+      operationId: payments_list
+      description: REST API ViewSet for utility bill payments.
+      tags:
+      - payments
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Payment'
+          description: ''
+    post:
+      operationId: payments_create
+      description: REST API ViewSet for utility bill payments.
+      tags:
+      - payments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentCreateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PaymentCreateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PaymentCreateRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentCreate'
+          description: ''
+  /api/v1/payments/{id}/:
+    get:
+      operationId: payments_retrieve
+      description: REST API ViewSet for utility bill payments.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this Payment.
+        required: true
+      tags:
+      - payments
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
+    put:
+      operationId: payments_update
+      description: REST API ViewSet for utility bill payments.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this Payment.
+        required: true
+      tags:
+      - payments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
+    patch:
+      operationId: payments_partial_update
+      description: REST API ViewSet for utility bill payments.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this Payment.
+        required: true
+      tags:
+      - payments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPaymentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPaymentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPaymentRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+          description: ''
+    delete:
+      operationId: payments_destroy
+      description: REST API ViewSet for utility bill payments.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this Payment.
+        required: true
+      tags:
+      - payments
+      security:
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/plumber/readings/:
+    get:
+      operationId: plumber_readings_list
+      description: List the caller's submitted readings with review state, billability,
+        client submission identity, and a permission-checked image reference. Meter
+        Readers see only their own readings.
+      parameters:
+      - in: query
+        name: billing_period
+        schema:
+          type: string
+        description: Filter by Billing Period in YYYY-MM format.
+      - in: query
+        name: reader_id
+        schema:
+          type: integer
+        description: Filter by submitting user ID. Administrators only.
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: Filter by Reading Review Status (pending, held, approved, rejected).
+      tags:
+      - plumber
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReadingHistory'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: Validation error; keys are request field names and values are
+            message lists.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Authenticated user lacks the required role or object access
+            (403).
+    post:
+      operationId: plumber_readings_create
+      description: Submission alias for ``/api/v1/plumber/submission/``; identical
+        validation, idempotent replay, and conflict behavior.
+      tags:
+      - plumber
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlumberReadingSubmissionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlumberReadingSubmissionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlumberReadingSubmissionRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlumberReadingResponse'
+          description: ''
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlumberReadingResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: Validation error; keys are request field names and values are
+            message lists.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Authenticated user lacks the required role or object access
+            (403).
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: A client_submission_id was reused with a different payload;
+            the original reading is unchanged (409).
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Rate limit exceeded; the Retry-After header states when to
+            retry (429).
+  /api/v1/plumber/readings/{reading_id}/:
+    get:
+      operationId: plumber_readings_detail
+      description: Retrieve one submitted reading. Foreign readings are 404 for Meter
+        Readers; Administrators may inspect any reading.
+      parameters:
+      - in: path
+        name: reading_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - plumber
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingHistory'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Authenticated user lacks the required role or object access
+            (403).
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Record does not exist, is not visible to the caller, or has
+            no image (404).
+  /api/v1/plumber/readings/{reading_id}/image/:
+    get:
+      operationId: plumber_readings_image_retrieve
+      description: Stream a meter reading image (JPEG or PNG). Allowed for the submitting
+        Plumber, Supervisors, and Administrators; other callers receive 403 (401 when
+        anonymous). Fetch with the bearer token, not as a public media URL.
+      parameters:
+      - in: path
+        name: reading_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - plumber
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Authenticated user lacks the required role or object access
+            (403).
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Record does not exist, is not visible to the caller, or has
+            no image (404).
+  /api/v1/plumber/smoke/:
+    get:
+      operationId: plumber_smoke_retrieve
+      description: Authenticated Plumber/Administrator connectivity check.
+      tags:
+      - plumber
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Authenticated user lacks the required role or object access
+            (403).
+  /api/v1/plumber/submission/:
+    post:
+      operationId: plumber_submission_create
+      description: 'Submit one Meter Reading. Returns 201 on first creation and 200
+        with ``Idempotent-Replay: true`` when the same user replays an identical ``client_submission_id``
+        payload. Conflicting reuse returns 409 without changing the original reading.'
+      tags:
+      - plumber
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PlumberReadingSubmissionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PlumberReadingSubmissionRequest'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlumberReadingSubmissionRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlumberReadingResponse'
+          description: ''
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlumberReadingResponse'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: Validation error; keys are request field names and values are
+            message lists.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Authenticated user lacks the required role or object access
+            (403).
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: A client_submission_id was reused with a different payload;
+            the original reading is unchanged (409).
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Rate limit exceeded; the Retry-After header states when to
+            retry (429).
+  /api/v1/plumber/worklist/:
+    get:
+      operationId: plumber_worklist_list
+      description: List the caller's active Route Assignments with ordered active
+        Route Stops, progress totals, and current-period reading state. Meter Readers
+        see only their own assignments.
+      parameters:
+      - in: query
+        name: billing_period
+        schema:
+          type: string
+        description: Filter by Billing Period in YYYY-MM format.
+      - in: query
+        name: reader_id
+        schema:
+          type: integer
+        description: Filter by Meter Reader user ID. Administrators only.
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: Filter by Route Assignment status. Administrators only; Meter
+          Readers always receive active assignments.
+      tags:
+      - plumber
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorklistAssignment'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: Validation error; keys are request field names and values are
+            message lists.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Authenticated user lacks the required role or object access
+            (403).
+  /api/v1/plumber/worklist/{assignment_id}/:
+    get:
+      operationId: plumber_worklist_detail
+      description: Retrieve one Route Assignment worklist. Foreign assignments and
+        inactive assignments are 404 for Meter Readers.
+      parameters:
+      - in: path
+        name: assignment_id
+        schema:
+          type: integer
+        required: true
+      - in: query
+        name: billing_period
+        schema:
+          type: string
+        description: Optional YYYY-MM guard; a mismatch returns 404.
+      tags:
+      - plumber
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorklistAssignment'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: Validation error; keys are request field names and values are
+            message lists.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Authenticated user lacks the required role or object access
+            (403).
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Record does not exist, is not visible to the caller, or has
+            no image (404).
+  /api/v1/token/:
+    post:
+      operationId: token_create
+      description: Obtain a JWT access/refresh pair. Invalid credentials return 401;
+        exceeding the per-IP auth throttle returns 429 with Retry-After.
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPairRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPairRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenObtainPairRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenObtainPair'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Rate limit exceeded; the Retry-After header states when to
+            retry (429).
+  /api/v1/token/refresh/:
+    post:
+      operationId: token_refresh_create
+      description: Exchange a valid refresh token for a new access token. Invalid
+        or expired refresh tokens return 401; throttling returns 429.
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRefreshRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRefreshRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TokenRefreshRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: 'Authentication failed: missing, malformed, expired, or invalid
+            token or credentials (401).'
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+          description: Rate limit exceeded; the Retry-After header states when to
+            retry (429).
+components:
+  schemas:
+    DetailError:
+      type: object
+      description: 'Standard single-message error payload (``{"detail": "..."}``).'
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    MeterConditionEnum:
+      enum:
+      - normal
+      - damaged
+      - leaking
+      - inaccessible
+      - suspected_tampering
+      - other
+      type: string
+      description: |-
+        * `normal` - normal
+        * `damaged` - damaged
+        * `leaking` - leaking
+        * `inaccessible` - inaccessible
+        * `suspected_tampering` - suspected_tampering
+        * `other` - other
+    PatchedPaymentRequest:
+      type: object
+      properties:
+        receipt_number:
+          type: string
+          minLength: 1
+          description: Official receipt or reference number.
+          maxLength: 50
+        bill:
+          type: integer
+          description: Bill against which this payment is applied.
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Payment amount in PHP.
+        payment_date:
+          type: string
+          format: date
+          description: Date the payment was received.
+        remarks:
+          type: string
+          description: Optional remarks or notes about the payment.
+    Payment:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        receipt_number:
+          type: string
+          description: Official receipt or reference number.
+          maxLength: 50
+        bill:
+          type: integer
+          description: Bill against which this payment is applied.
+        bill_number:
+          type: string
+          readOnly: true
+        account_number:
+          type: string
+          readOnly: true
+        customer_name:
+          type: string
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Payment amount in PHP.
+        payment_date:
+          type: string
+          format: date
+          description: Date the payment was received.
+        posting_user:
+          type: integer
+          readOnly: true
+          description: Cashier or staff user who posted the payment.
+        posting_username:
+          type: string
+          readOnly: true
+        remarks:
+          type: string
+          description: Optional remarks or notes about the payment.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - account_number
+      - amount
+      - bill
+      - bill_number
+      - created_at
+      - customer_name
+      - id
+      - posting_user
+      - posting_username
+      - receipt_number
+      - updated_at
+    PaymentCreate:
+      type: object
+      properties:
+        bill:
+          type: integer
+          description: Bill against which this payment is applied.
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Payment amount in PHP.
+        receipt_number:
+          type: string
+          description: Official receipt or reference number.
+          maxLength: 50
+        payment_date:
+          type: string
+          format: date
+          description: Date the payment was received.
+        remarks:
+          type: string
+          description: Optional remarks or notes about the payment.
+      required:
+      - amount
+      - bill
+      - receipt_number
+    PaymentCreateRequest:
+      type: object
+      properties:
+        bill:
+          type: integer
+          description: Bill against which this payment is applied.
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Payment amount in PHP.
+        receipt_number:
+          type: string
+          minLength: 1
+          description: Official receipt or reference number.
+          maxLength: 50
+        payment_date:
+          type: string
+          format: date
+          description: Date the payment was received.
+        remarks:
+          type: string
+          description: Optional remarks or notes about the payment.
+      required:
+      - amount
+      - bill
+      - receipt_number
+    PaymentRequest:
+      type: object
+      properties:
+        receipt_number:
+          type: string
+          minLength: 1
+          description: Official receipt or reference number.
+          maxLength: 50
+        bill:
+          type: integer
+          description: Bill against which this payment is applied.
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          description: Payment amount in PHP.
+        payment_date:
+          type: string
+          format: date
+          description: Date the payment was received.
+        remarks:
+          type: string
+          description: Optional remarks or notes about the payment.
+      required:
+      - amount
+      - bill
+      - receipt_number
+    PlumberReadingResponse:
+      type: object
+      description: |-
+        Sanitized response serializer for plumber reading submission preview.
+
+        Exposes calculation preview without customer PII or account balances.
+
+        Model-driven: accepts a ``ReadingSubmissionResult`` service object and
+        derives response fields from ``result.reading``, ``result.tariff``,
+        ``result.calc_result``, and ``result.is_replay`` so views stay thin.
+      properties:
+        reading_id:
+          type: integer
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        account_number:
+          type: string
+          readOnly: true
+        meter_serial_number:
+          type: string
+          readOnly: true
+        billing_period:
+          type: string
+          readOnly: true
+        reading_date:
+          type: string
+          format: date
+          readOnly: true
+        current_reading:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+        previous_reading:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+        consumption:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+        is_abnormal:
+          type: boolean
+          readOnly: true
+        meter_condition:
+          type: string
+          readOnly: true
+        route_stop_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        remarks:
+          type: string
+          readOnly: true
+        tariff:
+          allOf:
+          - $ref: '#/components/schemas/PlumberTariffSummary'
+          readOnly: true
+        estimated_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+          readOnly: true
+        breakdown:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          readOnly: true
+        client_submission_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        idempotent_replay:
+          type: boolean
+          readOnly: true
+          default: false
+        meter_image:
+          type: string
+          nullable: true
+          readOnly: true
+      required:
+      - account_number
+      - billing_period
+      - breakdown
+      - client_submission_id
+      - consumption
+      - current_reading
+      - estimated_amount
+      - idempotent_replay
+      - is_abnormal
+      - meter_condition
+      - meter_image
+      - meter_serial_number
+      - previous_reading
+      - reading_date
+      - reading_id
+      - remarks
+      - route_stop_id
+      - status
+      - tariff
+    PlumberReadingSubmissionRequest:
+      type: object
+      description: Serializer for plumber meter reading submission with domain validation.
+      properties:
+        account_number:
+          type: string
+          minLength: 1
+          description: Target water account number.
+          maxLength: 50
+        meter_serial_number:
+          type: string
+          minLength: 1
+          description: Installed meter serial number.
+          maxLength: 50
+        billing_period:
+          type: string
+          minLength: 1
+          description: Billing period in YYYY-MM format.
+          maxLength: 7
+        reading_date:
+          type: string
+          format: date
+          description: Observation date in YYYY-MM-DD format.
+        current_reading:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          description: Current meter index value.
+        remarks:
+          type: string
+          default: ''
+          description: Optional field notes or physical conditions.
+        meter_condition:
+          allOf:
+          - $ref: '#/components/schemas/MeterConditionEnum'
+          default: normal
+          description: |-
+            Observational meter condition; defaults to normal.
+
+            * `normal` - normal
+            * `damaged` - damaged
+            * `leaking` - leaking
+            * `inaccessible` - inaccessible
+            * `suspected_tampering` - suspected_tampering
+            * `other` - other
+        meter_image:
+          type: string
+          format: binary
+          nullable: true
+          description: Optional photograph of the meter display taken during reading.
+        client_submission_id:
+          type: string
+          format: uuid
+          description: Client-generated unique submission UUID.
+      required:
+      - account_number
+      - billing_period
+      - client_submission_id
+      - current_reading
+      - meter_serial_number
+      - reading_date
+    PlumberTariffSummary:
+      type: object
+      description: Sanitized tariff summary for plumber reading preview.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        version:
+          type: string
+          readOnly: true
+        effective_date:
+          type: string
+          format: date
+          readOnly: true
+      required:
+      - effective_date
+      - id
+      - name
+      - version
+    ReadingHistory:
+      type: object
+      description: One submitted meter reading with review and idempotency identity.
+      properties:
+        reading_id:
+          type: integer
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+        account_number:
+          type: string
+          readOnly: true
+        meter_serial_number:
+          type: string
+          readOnly: true
+        billing_period:
+          type: string
+          readOnly: true
+        reading_date:
+          type: string
+          format: date
+          readOnly: true
+        current_reading:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+        previous_reading:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+        consumption:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+        is_abnormal:
+          type: boolean
+          readOnly: true
+        meter_condition:
+          type: string
+          readOnly: true
+        route_stop_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        remarks:
+          type: string
+          readOnly: true
+          default: ''
+        rejection_reason:
+          type: string
+          readOnly: true
+          default: ''
+        client_submission_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        is_billable:
+          type: boolean
+          readOnly: true
+        has_image:
+          type: boolean
+          readOnly: true
+          default: false
+        image_url:
+          type: string
+          readOnly: true
+          nullable: true
+      required:
+      - account_number
+      - billing_period
+      - client_submission_id
+      - consumption
+      - current_reading
+      - has_image
+      - image_url
+      - is_abnormal
+      - is_billable
+      - meter_condition
+      - meter_serial_number
+      - previous_reading
+      - reading_date
+      - reading_id
+      - rejection_reason
+      - remarks
+      - route_stop_id
+      - status
+    ReadingStateEnum:
+      enum:
+      - not_started
+      - pending
+      - held
+      - approved
+      - rejected
+      type: string
+      description: |-
+        * `not_started` - not_started
+        * `pending` - pending
+        * `held` - held
+        * `approved` - approved
+        * `rejected` - rejected
+    StatusEnum:
+      enum:
+      - pending
+      - held
+      - approved
+      - rejected
+      type: string
+      description: |-
+        * `pending` - pending
+        * `held` - held
+        * `approved` - approved
+        * `rejected` - rejected
+    TokenObtainPair:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+        refresh:
+          type: string
+          readOnly: true
+      required:
+      - access
+      - refresh
+    TokenObtainPairRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          writeOnly: true
+          minLength: 1
+        password:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - password
+      - username
+    TokenRefresh:
+      type: object
+      properties:
+        access:
+          type: string
+          readOnly: true
+      required:
+      - access
+    TokenRefreshRequest:
+      type: object
+      properties:
+        refresh:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - refresh
+    WorklistAssignment:
+      type: object
+      description: One active Route Assignment with ordered stops and progress totals.
+      properties:
+        assignment_id:
+          type: integer
+          readOnly: true
+        route_id:
+          type: integer
+          readOnly: true
+        route_name:
+          type: string
+          readOnly: true
+        route_code:
+          type: string
+          readOnly: true
+        billing_period:
+          type: string
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        total_stops:
+          type: integer
+          readOnly: true
+        completed_stops:
+          type: integer
+          readOnly: true
+        remaining_stops:
+          type: integer
+          readOnly: true
+        stops:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorklistStop'
+          readOnly: true
+      required:
+      - assignment_id
+      - billing_period
+      - completed_stops
+      - remaining_stops
+      - route_code
+      - route_id
+      - route_name
+      - status
+      - stops
+      - total_stops
+    WorklistStop:
+      type: object
+      description: One ordered active Route Stop enriched with reading state.
+      properties:
+        route_stop_id:
+          type: integer
+          readOnly: true
+        sequence:
+          type: integer
+          readOnly: true
+        account_number:
+          type: string
+          readOnly: true
+        customer_name:
+          type: string
+          readOnly: true
+        address:
+          type: string
+          readOnly: true
+        barangay:
+          type: string
+          readOnly: true
+        account_status:
+          type: string
+          readOnly: true
+        meter_serial_number:
+          type: string
+          readOnly: true
+        meter_initial_reading:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+        meter_is_active:
+          type: boolean
+          readOnly: true
+        is_writable:
+          type: boolean
+          readOnly: true
+        previous_reading:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+        reading_state:
+          allOf:
+          - $ref: '#/components/schemas/ReadingStateEnum'
+          readOnly: true
+        reading_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        current_reading:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+          nullable: true
+        consumption:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
+          readOnly: true
+          nullable: true
+        is_abnormal:
+          type: boolean
+          readOnly: true
+          default: false
+        meter_condition:
+          type: string
+          readOnly: true
+          nullable: true
+        has_image:
+          type: boolean
+          readOnly: true
+          default: false
+        image_url:
+          type: string
+          readOnly: true
+          nullable: true
+      required:
+      - account_number
+      - account_status
+      - address
+      - barangay
+      - consumption
+      - current_reading
+      - customer_name
+      - has_image
+      - image_url
+      - is_abnormal
+      - is_writable
+      - meter_condition
+      - meter_initial_reading
+      - meter_is_active
+      - meter_serial_number
+      - previous_reading
+      - reading_id
+      - reading_state
+      - route_stop_id
+      - sequence
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

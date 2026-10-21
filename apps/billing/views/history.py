@@ -14,6 +14,7 @@ idempotent submission contract.
 """
 
 from django.urls import reverse
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.decorators import (
     api_view,
@@ -28,7 +29,19 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from ..models import MeterReading
 from ..models.route import BILLING_PERIOD_RE
 from ..permissions import IsPlumberOrAdministrator, is_admin
-from ..serializers.history import ReadingHistorySerializer
+from ..schema import (
+    CONFLICT,
+    FORBIDDEN,
+    NOT_FOUND,
+    THROTTLED,
+    UNAUTHORIZED,
+    VALIDATION_ERROR,
+)
+from ..serializers import (
+    PlumberReadingResponseSerializer,
+    PlumberReadingSubmissionSerializer,
+    ReadingHistorySerializer,
+)
 from ..throttling import PlumberUnsafeMethodThrottle
 from .plumber import process_plumber_submission
 
@@ -124,6 +137,56 @@ def _history_list_response(request):
     return Response(ReadingHistorySerializer(entries, many=True).data)
 
 
+@extend_schema(
+    methods=["GET"],
+    operation_id="plumber_readings_list",
+    parameters=[
+        OpenApiParameter(
+            "billing_period",
+            str,
+            description="Filter by Billing Period in YYYY-MM format.",
+        ),
+        OpenApiParameter(
+            "status",
+            str,
+            description="Filter by Reading Review Status (pending, held, approved, rejected).",
+        ),
+        OpenApiParameter(
+            "reader_id",
+            int,
+            description="Filter by submitting user ID. Administrators only.",
+        ),
+    ],
+    responses={
+        200: ReadingHistorySerializer(many=True),
+        400: VALIDATION_ERROR,
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+    },
+    description=(
+        "List the caller's submitted readings with review state, billability, "
+        "client submission identity, and a permission-checked image reference. "
+        "Meter Readers see only their own readings."
+    ),
+)
+@extend_schema(
+    methods=["POST"],
+    operation_id="plumber_readings_create",
+    request=PlumberReadingSubmissionSerializer,
+    responses={
+        201: PlumberReadingResponseSerializer,
+        200: PlumberReadingResponseSerializer,
+        400: VALIDATION_ERROR,
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+        409: CONFLICT,
+        429: THROTTLED,
+    },
+    description=(
+        "Submission alias for ``/api/v1/plumber/submission/``; identical "
+        "validation, idempotent replay, and conflict behavior."
+    ),
+)
 @api_view(["GET", "POST"])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAuthenticated, IsPlumberOrAdministrator])
@@ -141,6 +204,19 @@ def plumber_readings_collection_view(request):
     return _history_list_response(request)
 
 
+@extend_schema(
+    operation_id="plumber_readings_detail",
+    responses={
+        200: ReadingHistorySerializer,
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+        404: NOT_FOUND,
+    },
+    description=(
+        "Retrieve one submitted reading. Foreign readings are 404 for Meter "
+        "Readers; Administrators may inspect any reading."
+    ),
+)
 @api_view(["GET"])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAuthenticated, IsPlumberOrAdministrator])

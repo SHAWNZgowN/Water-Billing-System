@@ -158,7 +158,7 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     idempotent_replay = serializers.BooleanField(read_only=True, default=False)
     meter_image = serializers.SerializerMethodField(read_only=True)
 
-    def get_meter_image(self, obj):
+    def get_meter_image(self, obj) -> str | None:
         # Active path always supplies a resolved URL string or None.
         if isinstance(obj, dict):
             return obj.get("meter_image")

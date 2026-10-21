@@ -9,6 +9,7 @@ level (foreign assignments are 404, never leaked).
 
 from django.db.models import Prefetch
 from django.urls import reverse
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.decorators import (
     api_view,
@@ -22,6 +23,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from ..models import MeterReading, RouteAssignment, RouteStop
 from ..models.route import BILLING_PERIOD_RE
 from ..permissions import IsPlumberOrAdministrator, is_admin
+from ..schema import FORBIDDEN, NOT_FOUND, UNAUTHORIZED, VALIDATION_ERROR
 from ..serializers.worklist import WorklistAssignmentSerializer
 
 
@@ -211,6 +213,40 @@ def _filtered_assignments(request):
     return base, None
 
 
+@extend_schema(
+    operation_id="plumber_worklist_list",
+    parameters=[
+        OpenApiParameter(
+            "billing_period",
+            str,
+            description="Filter by Billing Period in YYYY-MM format.",
+        ),
+        OpenApiParameter(
+            "status",
+            str,
+            description=(
+                "Filter by Route Assignment status. Administrators only; "
+                "Meter Readers always receive active assignments."
+            ),
+        ),
+        OpenApiParameter(
+            "reader_id",
+            int,
+            description="Filter by Meter Reader user ID. Administrators only.",
+        ),
+    ],
+    responses={
+        200: WorklistAssignmentSerializer(many=True),
+        400: VALIDATION_ERROR,
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+    },
+    description=(
+        "List the caller's active Route Assignments with ordered active Route "
+        "Stops, progress totals, and current-period reading state. Meter Readers "
+        "see only their own assignments."
+    ),
+)
 @api_view(["GET"])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAuthenticated, IsPlumberOrAdministrator])
@@ -223,6 +259,27 @@ def plumber_worklist_view(request):
     return Response(WorklistAssignmentSerializer(entries, many=True).data)
 
 
+@extend_schema(
+    operation_id="plumber_worklist_detail",
+    parameters=[
+        OpenApiParameter(
+            "billing_period",
+            str,
+            description="Optional YYYY-MM guard; a mismatch returns 404.",
+        ),
+    ],
+    responses={
+        200: WorklistAssignmentSerializer,
+        400: VALIDATION_ERROR,
+        401: UNAUTHORIZED,
+        403: FORBIDDEN,
+        404: NOT_FOUND,
+    },
+    description=(
+        "Retrieve one Route Assignment worklist. Foreign assignments and "
+        "inactive assignments are 404 for Meter Readers."
+    ),
+)
 @api_view(["GET"])
 @authentication_classes([JWTAuthentication])
 @permission_classes([IsAuthenticated, IsPlumberOrAdministrator])
