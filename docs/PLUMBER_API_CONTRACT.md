@@ -1,8 +1,8 @@
-# Plumber Meter-Reading Submission API Contract
+# Plumber Mobile API Contract
 
 ## Overview
 
-The Plumber Meter-Reading Submission API provides authenticated, retry-safe endpoints for mobile clients to submit meter readings and receive server-side consumption and billing preview calculations without directly generating official bills.
+The Plumber mobile API provides authenticated, retry-safe endpoints for the Meter Reader client: JWT session handling, assigned Route Assignment worklists with ordered Route Stops, individual Meter Reading submission with server-side consumption and billing previews, reading history, and permission-checked meter images. Mobile submission never creates an official bill directly.
 
 ## API Version and Change Coordination
 
@@ -40,33 +40,355 @@ The interactive Swagger UI at `/api/v1/docs/` exists only while `DEBUG=True` and
 - `POST /api/v1/token/` (JWT obtain access and refresh token pair)
 - `POST /api/v1/token/refresh/` (JWT refresh access token)
 - `GET /api/v1/plumber/smoke/` (Plumber smoke test / connectivity check)
+- `GET /api/v1/plumber/worklist/` (Assigned Route Assignment worklist)
+- `GET /api/v1/plumber/worklist/<int:assignment_id>/` (Route Assignment detail)
 - `POST /api/v1/plumber/submission/` (Meter reading submission)
 - `POST /api/v1/plumber/readings/` (Alias endpoint for submission)
+- `GET /api/v1/plumber/readings/` (Reading history)
+- `GET /api/v1/plumber/readings/<int:reading_id>/` (Reading detail)
 - `GET /api/v1/plumber/readings/<int:reading_id>/image/` (Secure image streaming)
 
-## Authentication, Lifetimes, and Throttling
+## Authentication and Session Lifecycle
 
-### JWT Token Lifetimes
-- **Access Token Lifetime**: 60 minutes (`timedelta(minutes=60)`)
-- **Refresh Token Lifetime**: 7 days (`timedelta(days=7)`)
-- **Token Signing**: HMAC SHA-256 (`HS256`) dynamically inheriting `settings.SECRET_KEY`
+### Obtain a token pair
 
-### Rate Throttling (DRF Built-In)
-- **Authentication Endpoints (`/api/v1/token/`, `/api/v1/token/refresh/`)**:
-  - Throttle Rate: `20/minute` per client IP (`AuthTokenRateThrottle`)
-  - Scope: `auth_token`
-  - Mitigates brute-force credential stuffing and token endpoint flooding.
-- **Reading Submission Endpoints (`/api/v1/plumber/submission/`, `/api/v1/plumber/readings/`)**:
-  - Throttle Rate: `120/hour` per authenticated plumber user (`PlumberSubmissionRateThrottle`)
-  - Scope: `plumber_submission`
-  - Accommodates realistic V1 field reading workflows (up to 2 readings/minute sustained) while preventing automated flooding or client retry loops.
+`POST /api/v1/token/`
 
-### RBAC Authorization
-- **Authentication Scheme**: JWT (`Bearer <access_token>`)
-- **Required Roles**: `Plumber` or `Administrator`
-- **Unauthorized (401)**: Missing, malformed, or expired token
-- **Forbidden (403)**: Authenticated users without Plumber or Administrator role (e.g., Cashier, Billing Clerk)
-- **Too Many Requests (429)**: Requests exceeding configured rate throttles (`Retry-After` header provided)
+```json
+{
+  "username": "reader.maria",
+  "password": "correct horse battery staple"
+}
+```
+
+A valid active account receives:
+
+```json
+{
+  "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzI4MDAwfQ.signature",
+  "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyMjAwMH0.signature"
+}
+```
+
+The token endpoint is not role-restricted: any active account may authenticate.
+Authorization is enforced by each mobile endpoint. Inactive accounts and unknown
+credentials both return `401` with the same body, so the client must not use the
+response to discover whether a username exists.
+
+### Token lifetimes and refresh
+
+| Token | Lifetime | Use |
+|---|---|---|
+| Access | 60 minutes | Send as `Authorization: Bearer <access>` on every protected request. |
+| Refresh | 7 days | Exchange at `POST /api/v1/token/refresh/` for a new access token. |
+
+- Tokens are signed with HMAC SHA-256 (`HS256`) using the server's `SECRET_KEY`.
+- Refresh rotation and refresh blacklisting are disabled. A refresh response
+  contains a new `access` token only; the original refresh token remains valid
+  for its full 7-day lifetime.
+- On a `401` from a protected endpoint, refresh the access token once. If the
+  refresh request also returns `401`, discard both tokens and send the user back
+  to login. Do not retry a rejected refresh token.
+- The mobile client must store tokens in platform secure storage, never in
+  source, logs, analytics, or unencrypted preference storage.
+
+`POST /api/v1/token/refresh/`
+
+```json
+{
+  "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyMjAwMH0.signature"
+}
+```
+
+```json
+{
+  "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzMyMDAwfQ.signature"
+}
+```
+
+### Authentication failures
+
+**Rejected access token on a protected endpoint (`401 Unauthorized`)**
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer realm="api"
+Content-Type: application/json
+```
+
+```json
+{
+  "detail": "Given token not valid for any token type",
+  "code": "token_not_valid",
+  "messages": [
+    {
+      "token_class": "AccessToken",
+      "token_type": "access",
+      "message": "Token is invalid or expired"
+    }
+  ]
+}
+```
+
+**Missing credentials on a protected endpoint (`401 Unauthorized`)**
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer realm="api"
+Content-Type: application/json
+```
+
+```json
+{
+  "detail": "Authentication credentials were not provided."
+}
+```
+
+**Invalid login (`401 Unauthorized`)**
+
+```json
+{
+  "detail": "No active account found with the given credentials"
+}
+```
+
+**Invalid or expired refresh token (`401 Unauthorized`)**
+
+An expired token returns `Token is expired`; a malformed or incorrectly signed
+token returns `Token is invalid`. Both use the same shape:
+
+```json
+{
+  "detail": "Token is expired"
+}
+```
+
+**Authenticated but not permitted (`403 Forbidden`)**
+
+```json
+{
+  "detail": "You do not have permission to perform this action."
+}
+```
+
+A `403` is not an expired session. Do not refresh or retry it; show the access
+explanation and keep the user on the current screen.
+
+### Role permission matrix
+
+The backend role names are `Plumber` (the Meter Reader role), `Supervisor`,
+`Administrator`, `Billing Clerk`, and `Cashier`.
+
+| Capability | Plumber | Supervisor | Administrator | Cashier / other staff | Anonymous |
+|---|---|---|---|---|---|
+| Token obtain / refresh | Any active account | Any active account | Any active account | Any active account | Allowed (valid credentials) |
+| Worklist list / detail | Own active assignments | `403` | Active assignments by default; any detail for support | `403` | `401` |
+| Reading submission | Own assigned Route Stops | `403` | Support submission | `403` | `401` |
+| Reading history / detail | Own submissions | `403` | All submissions | `403` | `401` |
+| Meter image | Submitting Plumber only | Any reading | Any reading | `403` | `401` |
+| Plumber smoke test | `200` | `403` | `200` | `403` | `401` |
+
+A Plumber asking for another reader's assignment receives `404`, not `403`, so
+the response does not confirm that a foreign record exists. Route Assignment
+worklist visibility is intentionally Administrator-only for support; Supervisors
+manage Routes and assignments through the staff administration surface instead of
+the mobile worklist.
+
+### Rate throttling
+
+| Scope | Endpoints | Limit | Key |
+|---|---|---|---|
+| `auth_token` | `/api/v1/token/`, `/api/v1/token/refresh/` | 20 requests/minute | Client IP |
+| `plumber_submission` | Submission endpoints | 120 requests/hour | Authenticated user |
+
+Reading-history `GET` requests do not consume the submission budget. Worklist
+requests have no additional throttle beyond the endpoint's authentication.
+
+Throttled responses include `Retry-After`:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 42
+Content-Type: application/json
+```
+
+```json
+{
+  "detail": "Request was throttled. Expected available in 42 seconds."
+}
+```
+
+The client must wait at least the indicated number of seconds, then retry a
+safe request. For submission, reuse the original `client_submission_id` so a
+throttled retry cannot create a duplicate reading.
+
+---
+
+## Route Assignment Worklist
+
+The worklist is the Meter Reader's field queue. It exposes only the caller's
+active Route Assignments, each with its active Route Stops in server-defined
+visit order. The worklist never exposes another reader's assignment.
+
+### List Route Assignments
+
+`GET /api/v1/plumber/worklist/`
+
+| Query parameter | Applies to | Description |
+|---|---|---|
+| `billing_period` | All callers | Exact Billing Period in `YYYY-MM` format. Invalid values return `400`. |
+| `reader_id` | Administrators only | Filter by Meter Reader user ID. Ignored for Plumbers. |
+| `status` | Administrators only | `active`, `completed`, or `cancelled`. Administrators default to `active`; invalid values return `400`. For Plumbers, valid values do not change the result (they always receive active assignments), but invalid values still return `400`. |
+
+Assignments are ordered by newest Billing Period first, then Route name.
+There is no pagination in V1; the response is a JSON array.
+
+```json
+[
+  {
+    "assignment_id": 42,
+    "route_id": 7,
+    "route_name": "Poblacion North",
+    "route_code": "R-007",
+    "billing_period": "2026-01",
+    "status": "active",
+    "total_stops": 2,
+    "completed_stops": 1,
+    "remaining_stops": 1,
+    "stops": [
+      {
+        "route_stop_id": 101,
+        "sequence": 1,
+        "account_number": "ACC-2026-001",
+        "customer_name": "Maria Santos",
+        "address": "12 Rizal Street",
+        "barangay": "Poblacion",
+        "account_status": "active",
+        "meter_serial_number": "MTR-2026-001",
+        "meter_initial_reading": "100.000",
+        "meter_is_active": true,
+        "is_writable": false,
+        "previous_reading": "110.000",
+        "reading_state": "pending",
+        "reading_id": 555,
+        "current_reading": "120.500",
+        "consumption": "10.500",
+        "is_abnormal": false,
+        "meter_condition": "normal",
+        "has_image": true,
+        "image_url": "/api/v1/plumber/readings/555/image/"
+      },
+      {
+        "route_stop_id": 102,
+        "sequence": 2,
+        "account_number": "ACC-2026-002",
+        "customer_name": "Jose Cruz",
+        "address": "48 Mabini Street",
+        "barangay": "Poblacion",
+        "account_status": "active",
+        "meter_serial_number": "MTR-2026-002",
+        "meter_initial_reading": "40.000",
+        "meter_is_active": true,
+        "is_writable": true,
+        "previous_reading": "145.000",
+        "reading_state": "not_started",
+        "reading_id": null,
+        "current_reading": null,
+        "consumption": null,
+        "is_abnormal": false,
+        "meter_condition": null,
+        "has_image": false,
+        "image_url": null
+      }
+    ]
+  }
+]
+```
+
+### Route Assignment fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `assignment_id` | integer | Route Assignment identity. Use it for the detail endpoint. |
+| `route_id` | integer | Route identity. |
+| `route_name` | string | Human-readable Route name. |
+| `route_code` | string | Stable short Route code. Display it with `route_name`; never treat it as a second assignment identity. |
+| `billing_period` | string | Billing Period in `YYYY-MM` format. |
+| `status` | string | `active`, `completed`, or `cancelled`. Plumbers only receive `active`. |
+| `total_stops` | integer | Count of active Route Stops in the Route. |
+| `completed_stops` | integer | Active stops with a current-period Meter Reading in any review state. |
+| `remaining_stops` | integer | `total_stops - completed_stops`. |
+| `stops` | array | Active Route Stops ordered by ascending `sequence`. |
+
+Progress is based on the existence of a current-period Meter Reading, not on
+approval. A `pending`, `held`, `approved`, or `rejected` stop counts as
+completed because the reading has been submitted.
+
+### Retrieve one Route Assignment
+
+`GET /api/v1/plumber/worklist/<assignment_id>/`
+
+- Plumbers may retrieve only their own `active` assignment. A foreign,
+  completed, cancelled, or nonexistent assignment returns `404`.
+- Administrators may retrieve any assignment for support, including completed
+  and cancelled assignments.
+- Supervisors, Cashiers, and other authenticated roles receive `403`;
+  anonymous callers receive `401`.
+- The optional `billing_period` query parameter acts as a guard. A valid but
+  mismatched period returns `404`; an invalid period format returns `400`.
+
+### Route Stop fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `route_stop_id` | integer | Route Stop identity for this account/meter visit. |
+| `sequence` | integer | Server-defined visit order within the Route, ascending from 1. |
+| `account_number` | string | Water Account number to submit with the reading. |
+| `customer_name` | string | Customer full name responsible for the account. |
+| `address` | string | Service location street address. |
+| `barangay` | string | Service location barangay. |
+| `account_status` | string | Water Account status, for example `active`, `pending`, or `closed`. |
+| `meter_serial_number` | string | Installed Meter serial number to submit with the reading. |
+| `meter_initial_reading` | decimal string | Meter installation reading. |
+| `meter_is_active` | boolean | Whether the installed Meter is active. |
+| `is_writable` | boolean | `true` only when the account and meter are active and no current-period reading exists. |
+| `previous_reading` | decimal string | Previous applicable reading used by the backend for validation. |
+| `reading_state` | string | `not_started`, `pending`, `held`, `approved`, or `rejected`. |
+| `reading_id` | integer or null | Current-period Meter Reading identity, or `null` when `not_started`. |
+| `current_reading` | decimal string or null | Submitted meter index for the current period. |
+| `consumption` | decimal string or null | Server-calculated consumption for the current reading. |
+| `is_abnormal` | boolean | Server-calculated abnormal-consumption flag. |
+| `meter_condition` | string or null | Submitted Meter Condition, or `null` when `not_started`. |
+| `has_image` | boolean | Whether the current-period reading has an attached image. |
+| `image_url` | string or null | Permission-checked image endpoint path; fetch it with the Bearer token. |
+
+### Ordering and writability rules
+
+- Only active Route Stops are returned. Inactive stops are omitted from `stops`
+  and from `total_stops`.
+- Stops are always ordered by ascending `sequence`. The backend defines this
+  order; clients must not sort by account number, address, or reading state.
+- `is_writable` is `true` only when `account_status == "active"`,
+  `meter_is_active == true`, and `reading_state == "not_started"`. Treat any
+  other combination as read-only, even if one individual field looks usable.
+- A rejected reading does not reopen the stop for another submission in V1, and
+  no correction endpoint exists yet. The current-period record remains unique;
+  a correction workflow is a follow-up, not part of V1.
+- `previous_reading` comes from the submitted reading when one exists. For a
+  `not_started` stop it is the most recent approved reading for the same account
+  and meter with a Billing Period before the assignment period, or the meter's
+  initial reading when no approved reading exists.
+- `is_abnormal`, `consumption`, and all tariff previews are server-authoritative.
+  The mobile client must display them, not recompute them.
+
+### Worklist errors
+
+| Status | Meaning | Example body |
+|---|---|---|
+| `400` | Invalid `billing_period` format, `status`, or `reader_id`. | `{"detail": "Invalid billing period format '2026-13'. Expected YYYY-MM."}` |
+| `401` | Missing, malformed, or expired access token. | See [Authentication failures](#authentication-failures). |
+| `403` | Authenticated role is not Plumber or Administrator. | `{"detail": "You do not have permission to perform this action."}` |
+| `404` | Assignment does not exist, is foreign, inactive, completed/cancelled for a Plumber, or fails the period guard. | `{"detail": "Not found."}` |
 
 ---
 

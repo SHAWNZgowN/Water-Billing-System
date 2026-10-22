@@ -5,7 +5,12 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiExample,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import (
@@ -41,6 +46,7 @@ from ..schema import (
     THROTTLED,
     UNAUTHORIZED,
     VALIDATION_ERROR,
+    AuthenticationErrorSerializer,
 )
 from ..serializers import (
     PlumberReadingResponseSerializer,
@@ -52,17 +58,70 @@ from ..services import (
 )
 from ..throttling import AuthTokenRateThrottle, PlumberSubmissionRateThrottle
 
+TOKEN_PAIR_EXAMPLE = OpenApiExample(
+    "Access and refresh pair",
+    value={
+        "access": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzI4MDAwfQ.signature"
+        ),
+        "refresh": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyMjAwMH0.signature"
+        ),
+    },
+    response_only=True,
+)
+TOKEN_REFRESH_EXAMPLE = OpenApiExample(
+    "New access token",
+    value={
+        "access": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzMyMDAwfQ.signature"
+        )
+    },
+    response_only=True,
+)
+INVALID_CREDENTIALS_EXAMPLE = OpenApiExample(
+    "Invalid credentials",
+    value={"detail": "No active account found with the given credentials"},
+    response_only=True,
+)
+INVALID_REFRESH_EXAMPLE = OpenApiExample(
+    "Invalid or expired refresh token",
+    value={"detail": "Token is expired"},
+    response_only=True,
+)
+
 
 @extend_schema_view(
     post=extend_schema(
         responses={
-            200: TokenObtainPairSerializer,
-            401: UNAUTHORIZED,
+            200: OpenApiResponse(
+                response=TokenObtainPairSerializer,
+                description=(
+                    "JWT pair issued. The access token expires after 60 minutes; "
+                    "the refresh token expires after 7 days."
+                ),
+                examples=[TOKEN_PAIR_EXAMPLE],
+            ),
+            401: OpenApiResponse(
+                response=AuthenticationErrorSerializer,
+                description=(
+                    "Invalid username/password or inactive account. Invalid credentials "
+                    "return only ``detail``."
+                ),
+                examples=[INVALID_CREDENTIALS_EXAMPLE],
+            ),
             429: THROTTLED,
         },
         description=(
-            "Obtain a JWT access/refresh pair. Invalid credentials return 401; "
-            "exceeding the per-IP auth throttle returns 429 with Retry-After."
+            "Obtain a JWT access/refresh pair for an active user. Access tokens "
+            "expire after 60 minutes and refresh tokens after 7 days; refresh does "
+            "not rotate the refresh token. The endpoint is limited to 20 requests "
+            "per minute per client IP and returns 429 with Retry-After when exceeded. "
+            "Any active role may obtain a token; each endpoint enforces its own role "
+            "and object-level permissions."
         ),
     )
 )
@@ -75,13 +134,27 @@ class ThrottledTokenObtainPairView(TokenObtainPairView):
 @extend_schema_view(
     post=extend_schema(
         responses={
-            200: TokenRefreshSerializer,
-            401: UNAUTHORIZED,
+            200: OpenApiResponse(
+                response=TokenRefreshSerializer,
+                description="New access token; the refresh token is not rotated.",
+                examples=[TOKEN_REFRESH_EXAMPLE],
+            ),
+            401: OpenApiResponse(
+                response=AuthenticationErrorSerializer,
+                description=(
+                    "Invalid, expired, or inactive-user refresh token. The response "
+                    "identifies the token as not valid."
+                ),
+                examples=[INVALID_REFRESH_EXAMPLE],
+            ),
             429: THROTTLED,
         },
         description=(
-            "Exchange a valid refresh token for a new access token. Invalid or "
-            "expired refresh tokens return 401; throttling returns 429."
+            "Exchange a valid refresh token for a new 60-minute access token. The "
+            "refresh token remains valid for its original 7-day lifetime because "
+            "rotation is disabled. The endpoint is limited to 20 requests per minute "
+            "per client IP and returns 429 with Retry-After when exceeded. A 401 "
+            "means the client must authenticate again."
         ),
     )
 )
