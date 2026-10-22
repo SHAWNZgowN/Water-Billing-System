@@ -6,8 +6,10 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import PBKDF2PasswordHasher, identify_hasher
 from django.contrib.auth.models import Group, User
 from django.core.management import call_command
+from django.utils import timezone
 from rest_framework import status
 from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from apps.billing.permissions import (
     PLUMBER_GROUP_NAME,
@@ -170,7 +172,7 @@ class TestJWTConfigurationAndEndpoints:
         assert resp_wrong_pw.json() == resp_nonexistent.json()
 
     def test_refresh_token_yields_new_access_token(self, api_client, plumber_tokens):
-        """Valid refresh token provides a new access token."""
+        """Valid refresh token provides a new access token without rotating the refresh token."""
         refresh_token = plumber_tokens["refresh"]
         response = api_client.post(
             "/api/v1/token/refresh/",
@@ -180,7 +182,16 @@ class TestJWTConfigurationAndEndpoints:
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert "access" in data
+        assert "refresh" not in data
         assert len(data["access"]) > 20
+
+        # The original refresh token remains usable because rotation is disabled.
+        second = api_client.post(
+            "/api/v1/token/refresh/",
+            {"refresh": refresh_token},
+            format="json",
+        )
+        assert second.status_code == status.HTTP_200_OK
 
     def test_invalid_refresh_token_denied(self, api_client):
         """Invalid refresh token returns 401 unauthorized."""
@@ -190,6 +201,47 @@ class TestJWTConfigurationAndEndpoints:
             format="json",
         )
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_expired_refresh_token_denied(self, api_client, plumber_user):
+        """Expired refresh tokens cannot obtain a new access token."""
+        refresh = RefreshToken.for_user(plumber_user)
+        refresh.set_exp(
+            from_time=timezone.now() - timedelta(days=8),
+            lifetime=timedelta(days=7),
+        )
+        response = api_client.post(
+            "/api/v1/token/refresh/",
+            {"refresh": str(refresh)},
+            format="json",
+        )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.json()["detail"].startswith("Token is")
+
+    def test_expired_access_token_returns_documented_401_shape(self, api_client, plumber_user):
+        """Expired access tokens are rejected with token_not_valid metadata."""
+        access = AccessToken.for_user(plumber_user)
+        access.set_exp(
+            from_time=timezone.now() - timedelta(hours=2),
+            lifetime=timedelta(minutes=1),
+        )
+        response = api_client.get(
+            "/api/v1/plumber/worklist/",
+            HTTP_AUTHORIZATION=f"Bearer {access}",
+        )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        data = response.json()
+        assert data["code"] == "token_not_valid"
+        assert data["messages"][0]["token_class"] == "AccessToken"
+
+    def test_refresh_token_cannot_authenticate_protected_endpoint(self, api_client, plumber_user):
+        """A refresh token is not accepted as a bearer access token."""
+        refresh = RefreshToken.for_user(plumber_user)
+        response = api_client.get(
+            "/api/v1/plumber/worklist/",
+            HTTP_AUTHORIZATION=f"Bearer {refresh}",
+        )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.json()["code"] == "token_not_valid"
 
 
 @pytest.mark.django_db

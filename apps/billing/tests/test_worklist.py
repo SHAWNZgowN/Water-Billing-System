@@ -75,13 +75,23 @@ def _make_stop(route, sequence, account_number=None, serial=None, **overrides):
 
 @pytest.mark.django_db
 class TestWorklistAuthentication:
-    def test_anonymous_denied(self, db):
+    def test_anonymous_list_returns_401(self, db):
         resp = APIClient().get(reverse("plumber-worklist"))
-        assert resp.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN)
+        assert resp.status_code == status.HTTP_401_UNAUTHORIZED
+        assert resp["WWW-Authenticate"].startswith("Bearer")
 
-    def test_anonymous_detail_denied(self, db):
+    def test_anonymous_detail_returns_401(self, db):
         resp = APIClient().get(reverse("plumber-worklist-detail", kwargs={"assignment_id": 1}))
-        assert resp.status_code in (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN)
+        assert resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_malformed_access_token_returns_documented_401_shape(self, db):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION="Bearer not-a-jwt")
+        resp = client.get(reverse("plumber-worklist"))
+        assert resp.status_code == status.HTTP_401_UNAUTHORIZED
+        data = resp.json()
+        assert data["code"] == "token_not_valid"
+        assert data["messages"][0]["token_class"] == "AccessToken"
 
     def test_cashier_forbidden(self, db):
         CashierUserFactory(username="cashier_wl")
@@ -92,6 +102,17 @@ class TestWorklistAuthentication:
         SupervisorUserFactory(username="sup_wl")
         client = _auth_client_for("sup_wl")
         assert client.get(reverse("plumber-worklist")).status_code == status.HTTP_403_FORBIDDEN
+
+    def test_cashier_and_supervisor_forbidden_on_detail(self, db, reader):
+        route = RouteFactory(name="Role Route")
+        _make_stop(route, 1)
+        assignment = RouteAssignmentFactory(route=route, reader=reader, billing_period="2026-01")
+        url = reverse("plumber-worklist-detail", kwargs={"assignment_id": assignment.pk})
+
+        CashierUserFactory(username="cashier_detail")
+        SupervisorUserFactory(username="sup_detail")
+        assert _auth_client_for("cashier_detail").get(url).status_code == status.HTTP_403_FORBIDDEN
+        assert _auth_client_for("sup_detail").get(url).status_code == status.HTTP_403_FORBIDDEN
 
 
 @pytest.mark.django_db
@@ -161,7 +182,9 @@ class TestWorklistListing:
         (entry,) = reader_client.get(reverse("plumber-worklist")).json()
         assert entry["billing_period"] == "2026-01"
         assert entry["status"] == "active"
+        assert entry["route_id"] == route.pk
         assert entry["route_name"] == "Shape Route"
+        assert entry["route_code"] == route.code
         assert entry["total_stops"] == 1
         assert entry["completed_stops"] == 0
         assert entry["remaining_stops"] == 1
@@ -333,6 +356,47 @@ class TestWorklistReadingState:
         assert by_account["ACC-WL-602"]["meter_is_active"] is False
         assert by_account["ACC-WL-602"]["is_writable"] is False
 
+    def test_current_period_reading_is_not_writable(self, reader_client, reader):
+        route = RouteFactory(name="Writable Route")
+        pending_stop = _make_stop(route, 1, account_number="ACC-WL-611")
+        rejected_stop = _make_stop(route, 2, account_number="ACC-WL-612")
+        open_stop = _make_stop(route, 3, account_number="ACC-WL-613")
+        RouteAssignmentFactory(route=route, reader=reader, billing_period="2026-01")
+
+        MeterReadingFactory(
+            account=pending_stop.account,
+            meter=pending_stop.meter,
+            billing_period="2026-01",
+            reading_date=date(2026, 1, 15),
+            current_reading=Decimal("15.000"),
+            previous_reading=Decimal("5.000"),
+            consumption=Decimal("10.000"),
+            submitting_user=reader,
+            status=MeterReading.Status.PENDING,
+        )
+        MeterReadingFactory(
+            account=rejected_stop.account,
+            meter=rejected_stop.meter,
+            billing_period="2026-01",
+            reading_date=date(2026, 1, 16),
+            current_reading=Decimal("16.000"),
+            previous_reading=Decimal("6.000"),
+            consumption=Decimal("10.000"),
+            submitting_user=reader,
+            status=MeterReading.Status.REJECTED,
+            rejection_reason="Wrong meter",
+        )
+
+        (entry,) = reader_client.get(reverse("plumber-worklist")).json()
+        by_account = {s["account_number"]: s for s in entry["stops"]}
+        assert by_account["ACC-WL-611"]["reading_state"] == "pending"
+        assert by_account["ACC-WL-611"]["is_writable"] is False
+        assert by_account["ACC-WL-612"]["reading_state"] == "rejected"
+        assert by_account["ACC-WL-612"]["is_writable"] is False
+        assert by_account["ACC-WL-613"]["reading_state"] == "not_started"
+        assert by_account["ACC-WL-613"]["is_writable"] is True
+        assert open_stop.pk == by_account["ACC-WL-613"]["route_stop_id"]
+
 
 @pytest.mark.django_db
 class TestWorklistIsolation:
@@ -362,6 +426,35 @@ class TestWorklistIsolation:
         resp = reader_client.get(reverse("plumber-worklist") + "?billing_period=2026-02")
         assert resp.status_code == status.HTTP_200_OK
         assert resp.json() == []
+
+    def test_detail_period_guard_mismatch_is_404(self, reader_client, reader):
+        route = RouteFactory(name="Guard Route")
+        _make_stop(route, 1)
+        assignment = RouteAssignmentFactory(route=route, reader=reader, billing_period="2026-01")
+        url = reverse("plumber-worklist-detail", kwargs={"assignment_id": assignment.pk})
+        resp = reader_client.get(url + "?billing_period=2026-02")
+        assert resp.status_code == status.HTTP_404_NOT_FOUND
+        assert resp.json() == {"detail": "Not found."}
+
+    def test_detail_invalid_period_is_400(self, reader_client, reader):
+        route = RouteFactory(name="Guard Format Route")
+        _make_stop(route, 1)
+        assignment = RouteAssignmentFactory(route=route, reader=reader, billing_period="2026-01")
+        url = reverse("plumber-worklist-detail", kwargs={"assignment_id": assignment.pk})
+        resp = reader_client.get(url + "?billing_period=2026-13")
+        assert resp.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_detail_completed_assignment_is_404_for_reader(self, reader_client, reader):
+        route = RouteFactory(name="Completed Detail Route")
+        _make_stop(route, 1)
+        assignment = RouteAssignmentFactory(
+            route=route,
+            reader=reader,
+            billing_period="2026-01",
+            status=RouteAssignment.Status.COMPLETED,
+        )
+        url = reverse("plumber-worklist-detail", kwargs={"assignment_id": assignment.pk})
+        assert reader_client.get(url).status_code == status.HTTP_404_NOT_FOUND
 
 
 @pytest.mark.django_db

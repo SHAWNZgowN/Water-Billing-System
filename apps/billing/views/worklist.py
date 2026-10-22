@@ -9,7 +9,12 @@ level (foreign assignments are 404, never leaked).
 
 from django.db.models import Prefetch
 from django.urls import reverse
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.utils import (
+    OpenApiExample,
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+)
 from rest_framework import status
 from rest_framework.decorators import (
     api_view,
@@ -25,6 +30,68 @@ from ..models.route import BILLING_PERIOD_RE
 from ..permissions import IsPlumberOrAdministrator, is_admin
 from ..schema import FORBIDDEN, NOT_FOUND, UNAUTHORIZED, VALIDATION_ERROR
 from ..serializers.worklist import WorklistAssignmentSerializer
+
+WORKLIST_ASSIGNMENT_EXAMPLE = OpenApiExample(
+    "Route Assignment with ordered active stops",
+    value={
+        "assignment_id": 42,
+        "route_id": 7,
+        "route_name": "Poblacion North",
+        "route_code": "R-007",
+        "billing_period": "2026-01",
+        "status": "active",
+        "total_stops": 2,
+        "completed_stops": 1,
+        "remaining_stops": 1,
+        "stops": [
+            {
+                "route_stop_id": 101,
+                "sequence": 1,
+                "account_number": "ACC-2026-001",
+                "customer_name": "Maria Santos",
+                "address": "12 Rizal Street",
+                "barangay": "Poblacion",
+                "account_status": "active",
+                "meter_serial_number": "MTR-2026-001",
+                "meter_initial_reading": "100.000",
+                "meter_is_active": True,
+                "is_writable": False,
+                "previous_reading": "110.000",
+                "reading_state": "pending",
+                "reading_id": 555,
+                "current_reading": "120.500",
+                "consumption": "10.500",
+                "is_abnormal": False,
+                "meter_condition": "normal",
+                "has_image": True,
+                "image_url": "/api/v1/plumber/readings/555/image/",
+            },
+            {
+                "route_stop_id": 102,
+                "sequence": 2,
+                "account_number": "ACC-2026-002",
+                "customer_name": "Jose Cruz",
+                "address": "48 Mabini Street",
+                "barangay": "Poblacion",
+                "account_status": "active",
+                "meter_serial_number": "MTR-2026-002",
+                "meter_initial_reading": "40.000",
+                "meter_is_active": True,
+                "is_writable": True,
+                "previous_reading": "145.000",
+                "reading_state": "not_started",
+                "reading_id": None,
+                "current_reading": None,
+                "consumption": None,
+                "is_abnormal": False,
+                "meter_condition": None,
+                "has_image": False,
+                "image_url": None,
+            },
+        ],
+    },
+    response_only=True,
+)
 
 
 def _error(detail):
@@ -138,7 +205,9 @@ def _build_entries(assignments):
                     "meter_serial_number": meter.serial_number,
                     "meter_initial_reading": meter.initial_reading,
                     "meter_is_active": meter.is_active,
-                    "is_writable": account.status == "active" and meter.is_active,
+                    "is_writable": (
+                        account.status == "active" and meter.is_active and current is None
+                    ),
                     "previous_reading": previous,
                     "reading_state": reading_state,
                     "reading_id": reading_id,
@@ -236,15 +305,27 @@ def _filtered_assignments(request):
         ),
     ],
     responses={
-        200: WorklistAssignmentSerializer(many=True),
+        200: OpenApiResponse(
+            response=WorklistAssignmentSerializer(many=True),
+            description=(
+                "Active Route Assignments ordered by newest Billing Period first, "
+                "then Route name. Each assignment contains active Route Stops in "
+                "ascending sequence order."
+            ),
+            examples=[WORKLIST_ASSIGNMENT_EXAMPLE],
+        ),
         400: VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
     },
     description=(
-        "List the caller's active Route Assignments with ordered active Route "
-        "Stops, progress totals, and current-period reading state. Meter Readers "
-        "see only their own assignments."
+        "List the authenticated Meter Reader's active Route Assignments with "
+        "ordered active Route Stops, progress totals, and current-period reading "
+        "state. Route Stops are ordered by ascending ``sequence``. Meter Readers "
+        "see only their own assignments; ``reader_id`` and ``status`` are ignored "
+        "for them. Administrators see active assignments by default and may filter "
+        "by ``reader_id``, ``billing_period``, and ``status``. Supervisors and "
+        "other roles receive 403."
     ),
 )
 @api_view(["GET"])
@@ -269,15 +350,25 @@ def plumber_worklist_view(request):
         ),
     ],
     responses={
-        200: WorklistAssignmentSerializer,
+        200: OpenApiResponse(
+            response=WorklistAssignmentSerializer,
+            description=(
+                "One Route Assignment with active Route Stops in ascending "
+                "sequence order and current-period progress totals."
+            ),
+            examples=[WORKLIST_ASSIGNMENT_EXAMPLE],
+        ),
         400: VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
         404: NOT_FOUND,
     },
     description=(
-        "Retrieve one Route Assignment worklist. Foreign assignments and "
-        "inactive assignments are 404 for Meter Readers."
+        "Retrieve one Route Assignment worklist with its active Route Stops in "
+        "ascending ``sequence`` order. Meter Readers may retrieve only their own "
+        "active assignments; foreign, completed, cancelled, or period-mismatched "
+        "assignments return 404. Administrators may inspect any assignment for "
+        "support. Supervisors and other roles receive 403."
     ),
 )
 @api_view(["GET"])

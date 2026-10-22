@@ -237,14 +237,34 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredAccessToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid or expired
+                  summary: Invalid or expired access token
+                MissingCredentials:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing credentials
           description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+            token or credentials (401). Invalid login and refresh credentials may
+            return only ``{"detail": "..."}``.'
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RoleOrObjectAccessDenied:
+                  value:
+                    detail: You do not have permission to perform this action.
+                  summary: Role or object access denied
           description: Authenticated user lacks the required role or object access
             (403).
     post:
@@ -292,14 +312,34 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredAccessToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid or expired
+                  summary: Invalid or expired access token
+                MissingCredentials:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing credentials
           description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+            token or credentials (401). Invalid login and refresh credentials may
+            return only ``{"detail": "..."}``.'
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RoleOrObjectAccessDenied:
+                  value:
+                    detail: You do not have permission to perform this action.
+                  summary: Role or object access denied
           description: Authenticated user lacks the required role or object access
             (403).
         '409':
@@ -314,6 +354,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                ThrottledRequest:
+                  value:
+                    detail: Request was throttled. Expected available in 42 seconds.
+                  summary: Throttled request
           description: Rate limit exceeded; the Retry-After header states when to
             retry (429).
   /api/v1/plumber/readings/{reading_id}/:
@@ -342,14 +387,34 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredAccessToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid or expired
+                  summary: Invalid or expired access token
+                MissingCredentials:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing credentials
           description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+            token or credentials (401). Invalid login and refresh credentials may
+            return only ``{"detail": "..."}``.'
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RoleOrObjectAccessDenied:
+                  value:
+                    detail: You do not have permission to perform this action.
+                  summary: Role or object access denied
           description: Authenticated user lacks the required role or object access
             (403).
         '404':
@@ -357,6 +422,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RecordNotFound:
+                  value:
+                    detail: Not found.
+                  summary: Record not found
           description: Record does not exist, is not visible to the caller, or has
             no image (404).
   /api/v1/plumber/readings/{reading_id}/image/:
@@ -392,14 +462,34 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredAccessToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid or expired
+                  summary: Invalid or expired access token
+                MissingCredentials:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing credentials
           description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+            token or credentials (401). Invalid login and refresh credentials may
+            return only ``{"detail": "..."}``.'
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RoleOrObjectAccessDenied:
+                  value:
+                    detail: You do not have permission to perform this action.
+                  summary: Role or object access denied
           description: Authenticated user lacks the required role or object access
             (403).
         '404':
@@ -407,6 +497,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RecordNotFound:
+                  value:
+                    detail: Not found.
+                  summary: Record not found
           description: Record does not exist, is not visible to the caller, or has
             no image (404).
   /api/v1/plumber/smoke/:
@@ -429,14 +524,34 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredAccessToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid or expired
+                  summary: Invalid or expired access token
+                MissingCredentials:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing credentials
           description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+            token or credentials (401). Invalid login and refresh credentials may
+            return only ``{"detail": "..."}``.'
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RoleOrObjectAccessDenied:
+                  value:
+                    detail: You do not have permission to perform this action.
+                  summary: Role or object access denied
           description: Authenticated user lacks the required role or object access
             (403).
   /api/v1/plumber/submission/:
@@ -486,14 +601,34 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredAccessToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid or expired
+                  summary: Invalid or expired access token
+                MissingCredentials:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing credentials
           description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+            token or credentials (401). Invalid login and refresh credentials may
+            return only ``{"detail": "..."}``.'
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RoleOrObjectAccessDenied:
+                  value:
+                    detail: You do not have permission to perform this action.
+                  summary: Role or object access denied
           description: Authenticated user lacks the required role or object access
             (403).
         '409':
@@ -508,14 +643,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                ThrottledRequest:
+                  value:
+                    detail: Request was throttled. Expected available in 42 seconds.
+                  summary: Throttled request
           description: Rate limit exceeded; the Retry-After header states when to
             retry (429).
   /api/v1/plumber/worklist/:
     get:
       operationId: plumber_worklist_list
-      description: List the caller's active Route Assignments with ordered active
-        Route Stops, progress totals, and current-period reading state. Meter Readers
-        see only their own assignments.
+      description: List the authenticated Meter Reader's active Route Assignments
+        with ordered active Route Stops, progress totals, and current-period reading
+        state. Route Stops are ordered by ascending ``sequence``. Meter Readers see
+        only their own assignments; ``reader_id`` and ``status`` are ignored for them.
+        Administrators see active assignments by default and may filter by ``reader_id``,
+        ``billing_period``, and ``status``. Supervisors and other roles receive 403.
       parameters:
       - in: query
         name: billing_period
@@ -545,7 +688,63 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/WorklistAssignment'
-          description: ''
+              examples:
+                RouteAssignmentWithOrderedActiveStops:
+                  value:
+                  - assignment_id: 42
+                    route_id: 7
+                    route_name: Poblacion North
+                    route_code: R-007
+                    billing_period: 2026-01
+                    status: active
+                    total_stops: 2
+                    completed_stops: 1
+                    remaining_stops: 1
+                    stops:
+                    - route_stop_id: 101
+                      sequence: 1
+                      account_number: ACC-2026-001
+                      customer_name: Maria Santos
+                      address: 12 Rizal Street
+                      barangay: Poblacion
+                      account_status: active
+                      meter_serial_number: MTR-2026-001
+                      meter_initial_reading: '100.000'
+                      meter_is_active: true
+                      is_writable: false
+                      previous_reading: '110.000'
+                      reading_state: pending
+                      reading_id: 555
+                      current_reading: '120.500'
+                      consumption: '10.500'
+                      is_abnormal: false
+                      meter_condition: normal
+                      has_image: true
+                      image_url: /api/v1/plumber/readings/555/image/
+                    - route_stop_id: 102
+                      sequence: 2
+                      account_number: ACC-2026-002
+                      customer_name: Jose Cruz
+                      address: 48 Mabini Street
+                      barangay: Poblacion
+                      account_status: active
+                      meter_serial_number: MTR-2026-002
+                      meter_initial_reading: '40.000'
+                      meter_is_active: true
+                      is_writable: true
+                      previous_reading: '145.000'
+                      reading_state: not_started
+                      reading_id: null
+                      current_reading: null
+                      consumption: null
+                      is_abnormal: false
+                      meter_condition: null
+                      has_image: false
+                      image_url: null
+                  summary: Route Assignment with ordered active stops
+          description: Active Route Assignments ordered by newest Billing Period first,
+            then Route name. Each assignment contains active Route Stops in ascending
+            sequence order.
         '400':
           content:
             application/json:
@@ -558,21 +757,44 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredAccessToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid or expired
+                  summary: Invalid or expired access token
+                MissingCredentials:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing credentials
           description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+            token or credentials (401). Invalid login and refresh credentials may
+            return only ``{"detail": "..."}``.'
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RoleOrObjectAccessDenied:
+                  value:
+                    detail: You do not have permission to perform this action.
+                  summary: Role or object access denied
           description: Authenticated user lacks the required role or object access
             (403).
   /api/v1/plumber/worklist/{assignment_id}/:
     get:
       operationId: plumber_worklist_detail
-      description: Retrieve one Route Assignment worklist. Foreign assignments and
-        inactive assignments are 404 for Meter Readers.
+      description: Retrieve one Route Assignment worklist with its active Route Stops
+        in ascending ``sequence`` order. Meter Readers may retrieve only their own
+        active assignments; foreign, completed, cancelled, or period-mismatched assignments
+        return 404. Administrators may inspect any assignment for support. Supervisors
+        and other roles receive 403.
       parameters:
       - in: path
         name: assignment_id
@@ -594,7 +816,62 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorklistAssignment'
-          description: ''
+              examples:
+                RouteAssignmentWithOrderedActiveStops:
+                  value:
+                    assignment_id: 42
+                    route_id: 7
+                    route_name: Poblacion North
+                    route_code: R-007
+                    billing_period: 2026-01
+                    status: active
+                    total_stops: 2
+                    completed_stops: 1
+                    remaining_stops: 1
+                    stops:
+                    - route_stop_id: 101
+                      sequence: 1
+                      account_number: ACC-2026-001
+                      customer_name: Maria Santos
+                      address: 12 Rizal Street
+                      barangay: Poblacion
+                      account_status: active
+                      meter_serial_number: MTR-2026-001
+                      meter_initial_reading: '100.000'
+                      meter_is_active: true
+                      is_writable: false
+                      previous_reading: '110.000'
+                      reading_state: pending
+                      reading_id: 555
+                      current_reading: '120.500'
+                      consumption: '10.500'
+                      is_abnormal: false
+                      meter_condition: normal
+                      has_image: true
+                      image_url: /api/v1/plumber/readings/555/image/
+                    - route_stop_id: 102
+                      sequence: 2
+                      account_number: ACC-2026-002
+                      customer_name: Jose Cruz
+                      address: 48 Mabini Street
+                      barangay: Poblacion
+                      account_status: active
+                      meter_serial_number: MTR-2026-002
+                      meter_initial_reading: '40.000'
+                      meter_is_active: true
+                      is_writable: true
+                      previous_reading: '145.000'
+                      reading_state: not_started
+                      reading_id: null
+                      current_reading: null
+                      consumption: null
+                      is_abnormal: false
+                      meter_condition: null
+                      has_image: false
+                      image_url: null
+                  summary: Route Assignment with ordered active stops
+          description: One Route Assignment with active Route Stops in ascending sequence
+            order and current-period progress totals.
         '400':
           content:
             application/json:
@@ -607,14 +884,34 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredAccessToken:
+                  value:
+                    detail: Given token not valid for any token type
+                    code: token_not_valid
+                    messages:
+                    - token_class: AccessToken
+                      token_type: access
+                      message: Token is invalid or expired
+                  summary: Invalid or expired access token
+                MissingCredentials:
+                  value:
+                    detail: Authentication credentials were not provided.
+                  summary: Missing credentials
           description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+            token or credentials (401). Invalid login and refresh credentials may
+            return only ``{"detail": "..."}``.'
         '403':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RoleOrObjectAccessDenied:
+                  value:
+                    detail: You do not have permission to perform this action.
+                  summary: Role or object access denied
           description: Authenticated user lacks the required role or object access
             (403).
         '404':
@@ -622,13 +919,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                RecordNotFound:
+                  value:
+                    detail: Not found.
+                  summary: Record not found
           description: Record does not exist, is not visible to the caller, or has
             no image (404).
   /api/v1/token/:
     post:
       operationId: token_create
-      description: Obtain a JWT access/refresh pair. Invalid credentials return 401;
-        exceeding the per-IP auth throttle returns 429 with Retry-After.
+      description: Obtain a JWT access/refresh pair for an active user. Access tokens
+        expire after 60 minutes and refresh tokens after 7 days; refresh does not
+        rotate the refresh token. The endpoint is limited to 20 requests per minute
+        per client IP and returns 429 with Retry-After when exceeded. Any active role
+        may obtain a token; each endpoint enforces its own role and object-level permissions.
       tags:
       - token
       requestBody:
@@ -649,26 +954,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenObtainPair'
-          description: ''
+              examples:
+                AccessAndRefreshPair:
+                  value:
+                    access: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzI4MDAwfQ.signature
+                    refresh: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyMjAwMH0.signature
+                  summary: Access and refresh pair
+          description: JWT pair issued. The access token expires after 60 minutes;
+            the refresh token expires after 7 days.
         '401':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
-          description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidCredentials:
+                  value:
+                    detail: No active account found with the given credentials
+                  summary: Invalid credentials
+          description: Invalid username/password or inactive account. Invalid credentials
+            return only ``detail``.
         '429':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                ThrottledRequest:
+                  value:
+                    detail: Request was throttled. Expected available in 42 seconds.
+                  summary: Throttled request
           description: Rate limit exceeded; the Retry-After header states when to
             retry (429).
   /api/v1/token/refresh/:
     post:
       operationId: token_refresh_create
-      description: Exchange a valid refresh token for a new access token. Invalid
-        or expired refresh tokens return 401; throttling returns 429.
+      description: Exchange a valid refresh token for a new 60-minute access token.
+        The refresh token remains valid for its original 7-day lifetime because rotation
+        is disabled. The endpoint is limited to 20 requests per minute per client
+        IP and returns 429 with Retry-After when exceeded. A 401 means the client
+        must authenticate again.
       tags:
       - token
       requestBody:
@@ -689,23 +1014,61 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenRefresh'
-          description: ''
+              examples:
+                NewAccessToken:
+                  value:
+                    access: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzMyMDAwfQ.signature
+                  summary: New access token
+          description: New access token; the refresh token is not rotated.
         '401':
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
-          description: 'Authentication failed: missing, malformed, expired, or invalid
-            token or credentials (401).'
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredRefreshToken:
+                  value:
+                    detail: Token is expired
+                  summary: Invalid or expired refresh token
+          description: Invalid, expired, or inactive-user refresh token. The response
+            identifies the token as not valid.
         '429':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailError'
+              examples:
+                ThrottledRequest:
+                  value:
+                    detail: Request was throttled. Expected available in 42 seconds.
+                  summary: Throttled request
           description: Rate limit exceeded; the Retry-After header states when to
             retry (429).
 components:
   schemas:
+    AuthenticationError:
+      type: object
+      description: |-
+        401 payload for invalid credentials or a rejected JWT.
+
+        Invalid login and refresh credentials return only ``detail``. A rejected
+        access token also includes ``code`` and, for JWT validation failures, a
+        ``messages`` list describing each token error.
+      properties:
+        detail:
+          type: string
+          description: Human-readable authentication error.
+        code:
+          type: string
+          description: Machine-readable error code, for example token_not_valid.
+        messages:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+          description: JWT validation details for an invalid or expired access token.
+      required:
+      - detail
     DetailError:
       type: object
       description: 'Standard single-message error payload (``{"detail": "..."}``).'
@@ -1251,35 +1614,47 @@ components:
         assignment_id:
           type: integer
           readOnly: true
+          description: Route Assignment primary key for this Route and Billing Period.
         route_id:
           type: integer
           readOnly: true
+          description: Route primary key.
         route_name:
           type: string
           readOnly: true
+          description: Human-readable Route name.
         route_code:
           type: string
           readOnly: true
+          description: Stable short Route code for display and operational reference.
         billing_period:
           type: string
           readOnly: true
+          description: Billing Period in YYYY-MM format.
         status:
           type: string
           readOnly: true
+          description: 'Route Assignment status: active, completed, or cancelled.
+            Meter Readers only receive active assignments.'
         total_stops:
           type: integer
           readOnly: true
+          description: Number of active Route Stops in the assigned Route.
         completed_stops:
           type: integer
           readOnly: true
+          description: Active Route Stops that already have a current-period Meter
+            Reading in any review state.
         remaining_stops:
           type: integer
           readOnly: true
+          description: Active Route Stops still missing a current-period Meter Reading.
         stops:
           type: array
           items:
             $ref: '#/components/schemas/WorklistStop'
           readOnly: true
+          description: Active Route Stops ordered by ascending sequence.
       required:
       - assignment_id
       - billing_period
@@ -1298,79 +1673,114 @@ components:
         route_stop_id:
           type: integer
           readOnly: true
+          description: Route Stop primary key for this Water Account and Meter visit.
         sequence:
           type: integer
           readOnly: true
+          description: Server-defined visit order within the Route; ascending and
+            starting at 1.
         account_number:
           type: string
           readOnly: true
+          description: Water Account number to submit with the Meter Reading.
         customer_name:
           type: string
           readOnly: true
+          description: Customer full name responsible for the Water Account.
         address:
           type: string
           readOnly: true
+          description: Service location street address for the Water Account.
         barangay:
           type: string
           readOnly: true
+          description: Barangay of the service location.
         account_status:
           type: string
           readOnly: true
+          description: Water Account status (for example active, pending, or closed).
         meter_serial_number:
           type: string
           readOnly: true
+          description: Installed Meter serial number to submit with the Meter Reading.
         meter_initial_reading:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
+          description: Meter installation reading used when no approved prior reading
+            exists.
         meter_is_active:
           type: boolean
           readOnly: true
+          description: False when the Meter is retired or otherwise inactive.
         is_writable:
           type: boolean
           readOnly: true
+          description: True only when the Water Account and Meter are active and no
+            current-period Meter Reading exists yet.
         previous_reading:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
+          description: Most recent approved Meter Reading for this account/meter with
+            a Billing Period before the assignment period, or the Meter initial reading
+            when none exists.
         reading_state:
           allOf:
           - $ref: '#/components/schemas/ReadingStateEnum'
           readOnly: true
+          description: |-
+            Current-period Reading Review Status, or not_started when no Meter Reading exists for the assignment period.
+
+            * `not_started` - not_started
+            * `pending` - pending
+            * `held` - held
+            * `approved` - approved
+            * `rejected` - rejected
         reading_id:
           type: integer
           readOnly: true
           nullable: true
+          description: Current-period Meter Reading primary key, or null when not_started.
         current_reading:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
           nullable: true
+          description: Submitted current-period meter index, or null when not_started.
         consumption:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
           nullable: true
+          description: Server-calculated consumption for the current-period reading.
         is_abnormal:
           type: boolean
           readOnly: true
           default: false
+          description: Server-calculated abnormal-consumption flag for the current
+            period.
         meter_condition:
           type: string
           readOnly: true
           nullable: true
+          description: Submitted Meter Condition, or null when not_started.
         has_image:
           type: boolean
           readOnly: true
           default: false
+          description: True when the current-period reading has an attached meter
+            image.
         image_url:
           type: string
           readOnly: true
           nullable: true
+          description: Permission-checked image endpoint path; null when no image
+            exists. Fetch it with the Bearer access token.
       required:
       - account_number
       - account_status

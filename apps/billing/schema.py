@@ -6,7 +6,7 @@ DRF's standard error payloads.
 """
 
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiResponse
+from drf_spectacular.utils import OpenApiExample, OpenApiResponse
 from rest_framework import serializers
 
 
@@ -14,6 +14,26 @@ class DetailErrorSerializer(serializers.Serializer):
     """Standard single-message error payload (``{"detail": "..."}``)."""
 
     detail = serializers.CharField()
+
+
+class AuthenticationErrorSerializer(serializers.Serializer):
+    """401 payload for invalid credentials or a rejected JWT.
+
+    Invalid login and refresh credentials return only ``detail``. A rejected
+    access token also includes ``code`` and, for JWT validation failures, a
+    ``messages`` list describing each token error.
+    """
+
+    detail = serializers.CharField(help_text="Human-readable authentication error.")
+    code = serializers.CharField(
+        required=False,
+        help_text="Machine-readable error code, for example token_not_valid.",
+    )
+    messages = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        help_text="JWT validation details for an invalid or expired access token.",
+    )
 
 
 DETAIL_ERROR = OpenApiResponse(
@@ -25,19 +45,52 @@ VALIDATION_ERROR = OpenApiResponse(
     description="Validation error; keys are request field names and values are message lists.",
 )
 UNAUTHORIZED = OpenApiResponse(
-    response=DetailErrorSerializer,
+    response=AuthenticationErrorSerializer,
     description=(
         "Authentication failed: missing, malformed, expired, or invalid token or "
-        "credentials (401)."
+        "credentials (401). Invalid login and refresh credentials may return only "
+        '``{"detail": "..."}``.'
     ),
+    examples=[
+        OpenApiExample(
+            "Invalid or expired access token",
+            value={
+                "detail": "Given token not valid for any token type",
+                "code": "token_not_valid",
+                "messages": [
+                    {
+                        "token_class": "AccessToken",  # nosec B105
+                        "token_type": "access",  # nosec B105
+                        "message": "Token is invalid or expired",
+                    }
+                ],
+            },
+            response_only=True,
+        ),
+        OpenApiExample(
+            "Missing credentials",
+            value={"detail": "Authentication credentials were not provided."},
+            response_only=True,
+        ),
+    ],
 )
 FORBIDDEN = OpenApiResponse(
     response=DetailErrorSerializer,
     description="Authenticated user lacks the required role or object access (403).",
+    examples=[
+        OpenApiExample(
+            "Role or object access denied",
+            value={"detail": "You do not have permission to perform this action."},
+            response_only=True,
+        )
+    ],
 )
 NOT_FOUND = OpenApiResponse(
     response=DetailErrorSerializer,
     description="Record does not exist, is not visible to the caller, or has no image (404).",
+    examples=[
+        OpenApiExample("Record not found", value={"detail": "Not found."}, response_only=True)
+    ],
 )
 CONFLICT = OpenApiResponse(
     response=DetailErrorSerializer,
@@ -49,4 +102,11 @@ CONFLICT = OpenApiResponse(
 THROTTLED = OpenApiResponse(
     response=DetailErrorSerializer,
     description="Rate limit exceeded; the Retry-After header states when to retry (429).",
+    examples=[
+        OpenApiExample(
+            "Throttled request",
+            value={"detail": "Request was throttled. Expected available in 42 seconds."},
+            response_only=True,
+        )
+    ],
 )

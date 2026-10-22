@@ -3,7 +3,7 @@
 **Contract version:** 1.0.0
 **API boundary:** `/api/v1/`
 **Generated artifact:** [`docs/openapi.yaml`](openapi.yaml)
-**Audited:** 2026-10-21
+**Audited:** 2026-10-22
 
 This audit records the implementation status of every capability required by the
 Meter Reader mobile client before mobile UI work begins. It is the baseline for
@@ -34,9 +34,9 @@ Status values:
 
 | Capability | Endpoint(s) | Status | Evidence | Follow-up |
 |---|---|---|---|---|
-| JWT authentication | `POST /api/v1/token/`, `POST /api/v1/token/refresh/` | **Implemented** | `test_plumber_auth.py`; OpenAPI `token_create`, `token_refresh_create`, `jwtAuth` bearer scheme; human guide documents lifetimes, roles, 401/403/429 | #56 verifies expiry/refresh edge cases |
-| Route Assignments | `GET /api/v1/plumber/worklist/`, `GET /api/v1/plumber/worklist/<assignment_id>/` | **Implemented, undocumented** | `test_worklist.py`; OpenAPI `plumber_worklist_list`, `plumber_worklist_detail` with query parameters and 400/401/403/404 responses | #56 adds the human guide section |
-| Route Stops | Embedded in Route Assignment responses | **Implemented, undocumented** | `test_worklist.py`, `test_assigned_stop_condition.py`; OpenAPI `WorklistAssignment`/`WorklistStop` schemas | #56 documents ordering, writability, and reading state |
+| JWT authentication | `POST /api/v1/token/`, `POST /api/v1/token/refresh/` | **Implemented** | `test_plumber_auth.py`; OpenAPI `token_create`, `token_refresh_create`, `jwtAuth` bearer scheme with response examples; human guide documents lifetimes, role matrix, 401/403/429 | #56 verified expiry, refresh, role, and throttle behavior |
+| Route Assignments | `GET /api/v1/plumber/worklist/`, `GET /api/v1/plumber/worklist/<assignment_id>/` | **Implemented** | `test_worklist.py`; OpenAPI `plumber_worklist_list`, `plumber_worklist_detail` with query parameters, examples, and 400/401/403/404 responses; human guide documents identity, ordering, progress, filters, and admin visibility | #56 completed |
+| Route Stops | Embedded in Route Assignment responses | **Implemented** | `test_worklist.py`, `test_assigned_stop_condition.py`; OpenAPI `WorklistAssignment`/`WorklistStop` field descriptions and examples; human guide documents ordering, identity, previous reading, review state, and writability | #56 completed |
 | Meter Reading submission | `POST /api/v1/plumber/submission/`, `POST /api/v1/plumber/readings/` | **Implemented** | `test_plumber_submission_api.py`, `test_plumber_idempotency.py`, `test_plumber_to_billing_integration.py`; OpenAPI request/response schemas plus 200/201/400/401/403/409/429 | #57 verifies retry classification and multipart details |
 | Reading history | `GET /api/v1/plumber/readings/`, `GET /api/v1/plumber/readings/<reading_id>/` | **Implemented, undocumented** | `test_reading_history.py`; OpenAPI `plumber_readings_list`, `plumber_readings_detail` with filters and review fields | #58 adds the human guide section |
 | Protected meter images | `GET /api/v1/plumber/readings/<reading_id>/image/` | **Implemented** | `test_meter_image_upload.py`, `test_reading_history.py`, `test_plumber_submission_api.py`; OpenAPI binary response with 401/403/404; human guide documents object-level rules | #58 verifies every role and missing-image case |

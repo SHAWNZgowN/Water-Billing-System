@@ -77,6 +77,96 @@ def test_schema_covers_mobile_boundary_and_auth():
     assert {"200", "401", "403", "404"} <= set(images["responses"])
 
 
+def _response_examples(operation, status_code):
+    content = operation["responses"][status_code]["content"]["application/json"]
+    return content.get("examples", {})
+
+
+def test_auth_contract_documents_lifetimes_roles_failures_and_throttling():
+    schema = _generated_schema()
+
+    obtain = schema["paths"]["/api/v1/token/"]["post"]
+    assert "60 minutes" in obtain["description"]
+    assert "7 days" in obtain["description"]
+    assert "20 requests per minute" in obtain["description"]
+    assert {"200", "401", "429"} <= set(obtain["responses"])
+    obtain_examples = _response_examples(obtain, "200")
+    assert any(
+        {"access", "refresh"} <= set(example["value"]) for example in obtain_examples.values()
+    )
+
+    invalid_login = _response_examples(obtain, "401")
+    assert any(
+        "No active account" in example["value"]["detail"] for example in invalid_login.values()
+    )
+
+    refresh = schema["paths"]["/api/v1/token/refresh/"]["post"]
+    assert "60-minute" in refresh["description"]
+    assert "7-day" in refresh["description"]
+    assert {"200", "401", "429"} <= set(refresh["responses"])
+    refresh_examples = _response_examples(refresh, "200")
+    assert any("access" in example["value"] for example in refresh_examples.values())
+
+    auth_error = schema["components"]["schemas"]["AuthenticationError"]
+    assert {"detail", "code", "messages"} <= set(auth_error["properties"])
+
+
+def test_worklist_contract_documents_identity_ordering_state_and_writability():
+    schema = _generated_schema()
+
+    listing = schema["paths"]["/api/v1/plumber/worklist/"]["get"]
+    assert "ascending ``sequence``" in listing["description"]
+    assert {"200", "400", "401", "403"} <= set(listing["responses"])
+    parameter_names = {parameter["name"] for parameter in listing["parameters"]}
+    assert {"billing_period", "reader_id", "status"} <= parameter_names
+
+    detail = schema["paths"]["/api/v1/plumber/worklist/{assignment_id}/"]["get"]
+    assert {"200", "400", "401", "403", "404"} <= set(detail["responses"])
+    assert "404" in detail["description"]
+
+    assignments = schema["components"]["schemas"]["WorklistAssignment"]
+    assert {
+        "assignment_id",
+        "route_id",
+        "route_name",
+        "route_code",
+        "billing_period",
+        "status",
+        "total_stops",
+        "completed_stops",
+        "remaining_stops",
+        "stops",
+    } <= set(assignments["properties"])
+    assert "Billing Period" in assignments["properties"]["billing_period"]["description"]
+
+    stop = schema["components"]["schemas"]["WorklistStop"]
+    assert {
+        "route_stop_id",
+        "sequence",
+        "account_number",
+        "customer_name",
+        "address",
+        "barangay",
+        "account_status",
+        "meter_serial_number",
+        "meter_is_active",
+        "previous_reading",
+        "reading_state",
+        "is_writable",
+    } <= set(stop["properties"])
+    assert "ascending" in stop["properties"]["sequence"]["description"]
+    assert "active" in stop["properties"]["is_writable"]["description"]
+    assert "current-period" in stop["properties"]["is_writable"]["description"]
+    assert "approved" in stop["properties"]["previous_reading"]["description"]
+    assert "not_started" in stop["properties"]["reading_state"]["description"]
+
+    examples = _response_examples(listing, "200")
+    assert examples
+    example = next(iter(examples.values()))["value"]
+    assert example[0]["route_code"] == "R-007"
+    assert [item["sequence"] for item in example[0]["stops"]] == [1, 2]
+
+
 def test_swagger_ui_and_schema_available_in_development(client):
     """DEBUG=True exposes the developer docs; pytest-django defaults DEBUG to False."""
     import config.urls
