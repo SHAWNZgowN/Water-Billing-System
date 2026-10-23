@@ -77,6 +77,46 @@ def test_schema_covers_mobile_boundary_and_auth():
     assert {"200", "401", "403", "404"} <= set(images["responses"])
 
 
+def test_submission_contract_documents_validation_authority_and_conflicts():
+    schema = _generated_schema()
+    submission = schema["paths"]["/api/v1/plumber/submission/"]["post"]
+    request_fields = schema["components"]["schemas"]["PlumberReadingSubmissionRequest"][
+        "properties"
+    ]
+    response_fields = schema["components"]["schemas"]["PlumberReadingResponse"]["properties"]
+
+    assert "non-negative" in request_fields["current_reading"]["description"].lower()
+    assert "3 decimal" in request_fields["current_reading"]["description"]
+    assert "future" in request_fields["reading_date"]["description"]
+    assert "5 MiB" in request_fields["meter_image"]["description"]
+    assert "Observational Meter Condition" in request_fields["meter_condition"]["description"]
+    assert {
+        "status",
+        "previous_reading",
+        "consumption",
+        "is_abnormal",
+        "tariff",
+        "estimated_amount",
+        "meter_condition",
+        "meter_image",
+    } <= set(response_fields)
+    assert "server" in response_fields["previous_reading"]["description"].lower()
+    assert "server" in response_fields["consumption"]["description"].lower()
+    assert "server" in response_fields["estimated_amount"]["description"].lower()
+    assert "multipart/form-data" in submission["description"]
+
+    conflict_ref = submission["responses"]["409"]["content"]["application/json"]["schema"][
+        "$ref"
+    ]
+    conflict = schema["components"]["schemas"][conflict_ref.rsplit("/", 1)[-1]]
+    assert {"detail", "code", "client_submission_id"} <= set(conflict["properties"])
+    assert conflict["properties"]["code"]["default"] == "idempotency_conflict"
+    assert "idempotency_conflict" in submission["responses"]["409"]["content"][
+        "application/json"
+    ]["examples"]["IdempotencyConflict"]["value"]["code"]
+    assert submission["responses"]["400"]["content"]["application/json"]["examples"]
+
+
 def _response_examples(operation, status_code):
     content = operation["responses"][status_code]["content"]["application/json"]
     return content.get("examples", {})

@@ -180,6 +180,31 @@ class TestPlumberMeterReadingSubmissionAPI:
         # Verify NO Bill was created
         assert Bill.objects.count() == 0
 
+    def test_meter_condition_is_returned_and_does_not_bypass_review(
+        self, plumber_client, billing_setup
+    ):
+        """Meter Condition is persisted as observation while review remains pending."""
+        account = billing_setup["account"]
+        meter = billing_setup["meter"]
+        payload = {
+            "account_number": account.account_number,
+            "meter_serial_number": meter.serial_number,
+            "billing_period": "2026-01",
+            "reading_date": "2026-01-15",
+            "current_reading": "25.000",
+            "meter_condition": "leaking",
+            "client_submission_id": str(uuid.uuid4()),
+        }
+
+        response = plumber_client.post(reverse("plumber-submission"), payload, format="json")
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["meter_condition"] == "leaking"
+        reading = MeterReading.objects.get(pk=response.json()["reading_id"])
+        assert reading.meter_condition == "leaking"
+        assert reading.status == MeterReading.Status.PENDING
+        assert reading.is_billable is False
+
     def test_both_submission_and_readings_urls_work(self, plumber_client, billing_setup):
         """Both submission and readings endpoints accept plumber submissions."""
         account = billing_setup["account"]
@@ -401,6 +426,26 @@ class TestPlumberMeterReadingSubmissionAPI:
         resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
         assert "current_reading" in resp.json()
+
+    def test_current_reading_with_more_than_three_decimal_places_rejected(
+        self, plumber_client, billing_setup
+    ):
+        """The transport contract permits at most three fractional digits."""
+        account = billing_setup["account"]
+        meter = billing_setup["meter"]
+        payload = {
+            "account_number": account.account_number,
+            "meter_serial_number": meter.serial_number,
+            "billing_period": "2026-01",
+            "reading_date": "2026-01-15",
+            "current_reading": "25.0001",
+            "client_submission_id": str(uuid.uuid4()),
+        }
+
+        response = plumber_client.post(reverse("plumber-submission"), payload, format="json")
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert "current_reading" in response.json()
 
     def test_reading_below_meter_initial_reading_rejected(self, plumber_client, billing_setup):
         """Current reading below meter initial reading is rejected."""

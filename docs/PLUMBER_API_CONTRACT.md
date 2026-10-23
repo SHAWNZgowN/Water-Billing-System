@@ -408,12 +408,38 @@ Authorization: Bearer <access_token>
 | `meter_serial_number` | string | Yes | Serial number of installed meter | `"MTR-2026-001"` |
 | `billing_period` | string | Yes | Format `YYYY-MM` (1-12) | `"2026-01"` |
 | `reading_date` | string (date) | Yes | Observation date `YYYY-MM-DD` (cannot be in the future) | `"2026-01-15"` |
-| `current_reading` | decimal | Yes | Meter index index value (>= 0.000, >= previous reading) | `"25.000"` |
+| `current_reading` | decimal | Yes | Meter index value (>= 0.000, >= previous reading) | `"25.000"` |
 | `remarks` | string | No | Optional observation notes (default `""`) | `"Clean meter box"` |
+| `meter_condition` | enum | No | Observational condition: `normal`, `damaged`, `leaking`, `inaccessible`, `suspected_tampering`, or `other` (default `normal`) | `"normal"` |
 | `meter_image` | file | No | Optional meter photo (JPEG or PNG, max 5 MB) | `photo.jpg` |
 | `client_submission_id` | UUID | Yes | Client-generated UUID v4 idempotency key | `"c8a74e50-2d7c-48c9-bb2e-33671a5ff634"` |
 
 *Note: The aliases `client_submission_uuid` and `submission_uuid` are also accepted for `client_submission_id`.*
+
+The numeric contract is `current_reading >= 0.000` with no more than three
+fractional digits and no more than ten total digits. The upload limit is 5 MiB
+(5,242,880 bytes); oversize, corrupt, unsupported, or extension/content-mismatch
+images return a field-specific `400` error. The server does not return `413` for
+this endpoint.
+
+### Server-authoritative result and review state
+
+The response is a preview of the server's persisted observation. The mobile client
+must not calculate or replace these values:
+
+- `previous_reading` is the latest applicable Approved reading, or the meter's
+  initial reading when no Approved reading exists.
+- `consumption` is `current_reading - previous_reading`, calculated by the backend.
+- `is_abnormal` is calculated from the configured backend threshold.
+- `tariff`, `estimated_amount`, and `breakdown` are the backend's tariff preview;
+  submission never creates an official Bill.
+- `status` is the Reading Review Status. A first submission is `pending` and enters
+  the existing supervisor workflow; `held`, `approved`, and `rejected` are later
+  server decisions.
+- `meter_condition` is field observation only and does not itself change review
+  status, abnormal status, or billability. `is_billable` and `rejection_reason`
+  are server-authoritative outcome fields on the reading history/detail contract;
+  clients must display them rather than infer them from `status` or `is_abnormal`.
 
 ---
 
@@ -459,6 +485,22 @@ Mobile clients must generate a stable `client_submission_id` UUID when queuing a
    - Existing uniqueness rules (`account`, `billing_period`) remain strictly enforced independently of client submission UUIDs.
    - Submitting a different UUID for an already-read account/period yields `HTTP 400 Bad Request`.
 
+### Retry decision table
+
+Retry decisions are based on the transport result and response status. Every retry
+of a possibly accepted observation must reuse the exact original payload and
+`client_submission_id`.
+
+| Result | Queue action | Reason |
+|---|---|---|
+| No HTTP response: timeout, connection reset, or equivalent network failure | Retry with bounded backoff | The server may have processed the request; the stable UUID makes the retry safe. |
+| `429 Too Many Requests` | Wait for `Retry-After`, then retry | The request is valid but temporarily rate-limited. |
+| `500`, `502`, `503`, or `504` | Retry with bounded exponential backoff | Treat as temporary server failure; retry the exact payload because processing may have completed before the response failed. |
+| `400 Bad Request` | Do not retry unchanged | Fix validation/domain data first, including date, period, precision, assignment, duplicate period, or image errors. |
+| `401 Unauthorized` | Refresh/re-authenticate, then retry only after obtaining valid credentials | The access credential is missing, invalid, or expired. A rejected refresh token requires login. |
+| `403 Forbidden` | Do not retry automatically | The authenticated user lacks the required role or assigned Route Stop access. |
+| `409 Conflict` | Do not retry unchanged; surface a durable queue conflict | The UUID is already tied to different payload data. Never overwrite the original observation. |
+
 ---
 
 ## Response Formats
@@ -478,6 +520,7 @@ Mobile clients must generate a stable `client_submission_id` UUID when queuing a
   "previous_reading": "10.000",
   "consumption": "15.000",
   "is_abnormal": false,
+  "meter_condition": "normal",
   "remarks": "Clean meter box",
   "tariff_id": 1,
   "tariff_version": "Residential 2026-Q1",
@@ -561,6 +604,22 @@ Same structure as above, with `"idempotent_replay": true`.
   ]
 }
 ```
+
+All submission validation failures use `400` with field names mapped to message
+lists. Representative mappings are:
+
+| Field | Rejection rules |
+|---|---|
+| `billing_period` | Missing or not strict `YYYY-MM` with month `01`–`12`; missing tariff; duplicate account/period. |
+| `reading_date` | Missing, malformed, or later than the server's current date. |
+| `current_reading` | Missing, negative, more than three fractional digits, more than ten total digits, or below the server-selected previous reading. |
+| `meter_condition` | Not one of the documented enum values. |
+| `meter_image` | Empty, larger than 5 MiB, corrupt, unsupported, or extension/content mismatch. |
+| `account_number` / `meter_serial_number` | Unknown, mismatched, or inactive returns `400`; not writable by the caller's assigned Route Stop returns `403`. |
+
+These are non-retryable until the payload or user context is corrected. The
+OpenAPI `400` response includes examples for precision, duplicate-period, and
+image-upload failures.
 
 ### 5. Error - Unauthorized (`HTTP 401 Unauthorized`)
 

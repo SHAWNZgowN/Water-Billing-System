@@ -43,9 +43,9 @@ from ..schema import (
     CONFLICT,
     FORBIDDEN,
     NOT_FOUND,
+    SUBMISSION_VALIDATION_ERROR,
     THROTTLED,
     UNAUTHORIZED,
-    VALIDATION_ERROR,
     AuthenticationErrorSerializer,
 )
 from ..serializers import (
@@ -181,17 +181,22 @@ def plumber_smoke_test(request):
     responses={
         201: PlumberReadingResponseSerializer,
         200: PlumberReadingResponseSerializer,
-        400: VALIDATION_ERROR,
+        400: SUBMISSION_VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
         409: CONFLICT,
         429: THROTTLED,
     },
     description=(
-        "Submit one Meter Reading. Returns 201 on first creation and 200 with "
-        "``Idempotent-Replay: true`` when the same user replays an identical "
-        "``client_submission_id`` payload. Conflicting reuse returns 409 without "
-        "changing the original reading."
+        "Submit one Meter Reading as JSON, multipart/form-data, or form-urlencoded. "
+        "The current_reading is non-negative with at most 3 decimal places; "
+        "billing_period is strict YYYY-MM, reading_date cannot be in the future, "
+        "meter_condition is an enum, remarks are optional, and meter_image accepts "
+        "JPEG/PNG evidence up to 5 MiB. The backend is authoritative for previous "
+        "reading, consumption, abnormal status, tariff preview, and review status. "
+        "Returns 201 on first creation and 200 with ``Idempotent-Replay: true`` "
+        "when the same user replays an identical ``client_submission_id`` payload. "
+        "Conflicting reuse returns 409 without changing the original reading."
     ),
 )
 @api_view(["POST"])

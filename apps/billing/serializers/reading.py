@@ -24,24 +24,24 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
     billing_period = serializers.CharField(
         max_length=7,
         required=True,
-        help_text="Billing period in YYYY-MM format.",
+        help_text="Billing Period in strict YYYY-MM format; month must be 01 through 12.",
     )
     reading_date = serializers.DateField(
         required=True,
-        help_text="Observation date in YYYY-MM-DD format.",
+        help_text="Observation date in YYYY-MM-DD format; future dates are rejected.",
     )
     current_reading = serializers.DecimalField(
         max_digits=10,
         decimal_places=3,
         min_value=Decimal("0.000"),
         required=True,
-        help_text="Current meter index value.",
+        help_text="Non-negative meter index with at most 3 decimal places.",
     )
     remarks = serializers.CharField(
         required=False,
         allow_blank=True,
         default="",
-        help_text="Optional field notes or physical conditions.",
+        help_text="Optional field notes or physical conditions; defaults to an empty string.",
     )
     meter_condition = serializers.ChoiceField(
         choices=[
@@ -54,18 +54,23 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
         ],
         required=False,
         default="normal",
-        help_text="Observational meter condition; defaults to normal.",
+        help_text=(
+            "Observational Meter Condition; one of normal, damaged, leaking, "
+            "inaccessible, suspected_tampering, or other. Defaults to normal."
+        ),
     )
     meter_image = serializers.ImageField(
         required=False,
         allow_null=True,
         default=None,
         validators=[validate_meter_reading_image],
-        help_text="Optional photograph of the meter display taken during reading.",
+        help_text=(
+            "Optional JPEG or PNG meter photograph; maximum 5 MiB (5,242,880 bytes)."
+        ),
     )
     client_submission_id = serializers.UUIDField(
         required=True,
-        help_text="Client-generated unique submission UUID.",
+        help_text="Stable client-generated UUID reused for every retry of the queued observation.",
     )
 
     def to_internal_value(self, data):
@@ -139,24 +144,68 @@ class PlumberReadingResponseSerializer(serializers.Serializer):
     """
 
     reading_id = serializers.IntegerField(read_only=True)
-    status = serializers.CharField(read_only=True)
+    status = serializers.ChoiceField(
+        choices=["pending", "held", "approved", "rejected"],
+        read_only=True,
+        help_text="Server-authoritative Reading Review Status; a new submission is pending.",
+    )
     account_number = serializers.CharField(read_only=True)
     meter_serial_number = serializers.CharField(read_only=True)
     billing_period = serializers.CharField(read_only=True)
     reading_date = serializers.DateField(read_only=True)
     current_reading = serializers.DecimalField(max_digits=10, decimal_places=3, read_only=True)
-    previous_reading = serializers.DecimalField(max_digits=10, decimal_places=3, read_only=True)
-    consumption = serializers.DecimalField(max_digits=10, decimal_places=3, read_only=True)
-    is_abnormal = serializers.BooleanField(read_only=True)
-    meter_condition = serializers.CharField(read_only=True)
+    previous_reading = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=3,
+        read_only=True,
+        help_text="Server-selected previous approved or initial meter reading.",
+    )
+    consumption = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=3,
+        read_only=True,
+        help_text="Server-calculated current_reading minus previous_reading.",
+    )
+    is_abnormal = serializers.BooleanField(
+        read_only=True,
+        help_text="Server-calculated abnormal-consumption flag.",
+    )
+    meter_condition = serializers.ChoiceField(
+        choices=[
+            "normal",
+            "damaged",
+            "leaking",
+            "inaccessible",
+            "suspected_tampering",
+            "other",
+        ],
+        read_only=True,
+        help_text="Submitted observational Meter Condition; it does not alter billing.",
+    )
     route_stop_id = serializers.IntegerField(read_only=True, allow_null=True, required=False)
     remarks = serializers.CharField(read_only=True)
     tariff = PlumberTariffSummarySerializer(read_only=True)
-    estimated_amount = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
-    breakdown = serializers.ListField(child=serializers.DictField(), read_only=True)
+    estimated_amount = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        read_only=True,
+        help_text=(
+            "Server-authoritative tariff preview; no official Bill is created by submission."
+        ),
+    )
+    breakdown = serializers.ListField(
+        child=serializers.DictField(),
+        read_only=True,
+        help_text="Server-authoritative tariff bracket calculation preview.",
+    )
     client_submission_id = serializers.UUIDField(read_only=True, required=False, allow_null=True)
     idempotent_replay = serializers.BooleanField(read_only=True, default=False)
-    meter_image = serializers.SerializerMethodField(read_only=True)
+    meter_image = serializers.SerializerMethodField(
+        read_only=True,
+        help_text=(
+            "Permission-checked image endpoint reference, or null when no image was attached."
+        ),
+    )
 
     def get_meter_image(self, obj) -> str | None:
         # Active path always supplies a resolved URL string or None.

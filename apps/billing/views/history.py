@@ -33,6 +33,7 @@ from ..schema import (
     CONFLICT,
     FORBIDDEN,
     NOT_FOUND,
+    SUBMISSION_VALIDATION_ERROR,
     THROTTLED,
     UNAUTHORIZED,
     VALIDATION_ERROR,
@@ -159,7 +160,7 @@ def _history_list_response(request):
     ],
     responses={
         200: ReadingHistorySerializer(many=True),
-        400: VALIDATION_ERROR,
+        400: SUBMISSION_VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
     },

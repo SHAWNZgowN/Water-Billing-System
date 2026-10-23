@@ -231,8 +231,26 @@ paths:
               schema:
                 type: object
                 additionalProperties: {}
-          description: Validation error; keys are request field names and values are
-            message lists.
+              examples:
+                InvalidReadingPrecision:
+                  value:
+                    current_reading:
+                    - Ensure that there are no more than 3 decimal places.
+                  summary: Invalid reading precision
+                DuplicateAccountPeriod:
+                  value:
+                    billing_period:
+                    - Reading for account 'ACC-2026-001' and period '2026-01' already
+                      exists.
+                  summary: Duplicate account period
+                ImageUploadRejected:
+                  value:
+                    meter_image:
+                    - Image size exceeds the maximum allowed limit of 5 MB.
+                  summary: Image upload rejected
+          description: Non-retryable validation or domain error. Keys identify request
+            fields and values are message lists; image type, content, and size failures
+            also return 400.
         '401':
           content:
             application/json:
@@ -346,7 +364,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/IdempotencyConflictError'
+              examples:
+                IdempotencyConflict:
+                  value:
+                    detail: A submission with this client_submission_id already exists
+                      with different payload data.
+                    code: idempotency_conflict
+                    client_submission_id:
+                    - A submission with this client_submission_id already exists with
+                      different payload data.
+                  summary: Idempotency conflict
           description: A client_submission_id was reused with a different payload;
             the original reading is unchanged (409).
         '429':
@@ -557,9 +585,15 @@ paths:
   /api/v1/plumber/submission/:
     post:
       operationId: plumber_submission_create
-      description: 'Submit one Meter Reading. Returns 201 on first creation and 200
-        with ``Idempotent-Replay: true`` when the same user replays an identical ``client_submission_id``
-        payload. Conflicting reuse returns 409 without changing the original reading.'
+      description: 'Submit one Meter Reading as JSON, multipart/form-data, or form-urlencoded.
+        The current_reading is non-negative with at most 3 decimal places; billing_period
+        is strict YYYY-MM, reading_date cannot be in the future, meter_condition is
+        an enum, remarks are optional, and meter_image accepts JPEG/PNG evidence up
+        to 5 MiB. The backend is authoritative for previous reading, consumption,
+        abnormal status, tariff preview, and review status. Returns 201 on first creation
+        and 200 with ``Idempotent-Replay: true`` when the same user replays an identical
+        ``client_submission_id`` payload. Conflicting reuse returns 409 without changing
+        the original reading.'
       tags:
       - plumber
       requestBody:
@@ -595,8 +629,26 @@ paths:
               schema:
                 type: object
                 additionalProperties: {}
-          description: Validation error; keys are request field names and values are
-            message lists.
+              examples:
+                InvalidReadingPrecision:
+                  value:
+                    current_reading:
+                    - Ensure that there are no more than 3 decimal places.
+                  summary: Invalid reading precision
+                DuplicateAccountPeriod:
+                  value:
+                    billing_period:
+                    - Reading for account 'ACC-2026-001' and period '2026-01' already
+                      exists.
+                  summary: Duplicate account period
+                ImageUploadRejected:
+                  value:
+                    meter_image:
+                    - Image size exceeds the maximum allowed limit of 5 MB.
+                  summary: Image upload rejected
+          description: Non-retryable validation or domain error. Keys identify request
+            fields and values are message lists; image type, content, and size failures
+            also return 400.
         '401':
           content:
             application/json:
@@ -635,7 +687,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DetailError'
+                $ref: '#/components/schemas/IdempotencyConflictError'
+              examples:
+                IdempotencyConflict:
+                  value:
+                    detail: A submission with this client_submission_id already exists
+                      with different payload data.
+                    code: idempotency_conflict
+                    client_submission_id:
+                    - A submission with this client_submission_id already exists with
+                      different payload data.
+                  summary: Idempotency conflict
           description: A client_submission_id was reused with a different payload;
             the original reading is unchanged (409).
         '429':
@@ -1077,6 +1139,22 @@ components:
           type: string
       required:
       - detail
+    IdempotencyConflictError:
+      type: object
+      description: Conflict payload returned when a queued UUID is reused with new
+        data.
+      properties:
+        detail:
+          type: string
+        code:
+          type: string
+          default: idempotency_conflict
+        client_submission_id:
+          type: array
+          items:
+            type: string
+      required:
+      - detail
     MeterConditionEnum:
       enum:
       - normal
@@ -1272,8 +1350,16 @@ components:
           type: integer
           readOnly: true
         status:
-          type: string
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
           readOnly: true
+          description: |-
+            Server-authoritative Reading Review Status; a new submission is pending.
+
+            * `pending` - pending
+            * `held` - held
+            * `approved` - approved
+            * `rejected` - rejected
         account_number:
           type: string
           readOnly: true
@@ -1297,17 +1383,30 @@ components:
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
+          description: Server-selected previous approved or initial meter reading.
         consumption:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
+          description: Server-calculated current_reading minus previous_reading.
         is_abnormal:
           type: boolean
           readOnly: true
+          description: Server-calculated abnormal-consumption flag.
         meter_condition:
-          type: string
+          allOf:
+          - $ref: '#/components/schemas/MeterConditionEnum'
           readOnly: true
+          description: |-
+            Submitted observational Meter Condition; it does not alter billing.
+
+            * `normal` - normal
+            * `damaged` - damaged
+            * `leaking` - leaking
+            * `inaccessible` - inaccessible
+            * `suspected_tampering` - suspected_tampering
+            * `other` - other
         route_stop_id:
           type: integer
           readOnly: true
@@ -1324,12 +1423,15 @@ components:
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
           readOnly: true
+          description: Server-authoritative tariff preview; no official Bill is created
+            by submission.
         breakdown:
           type: array
           items:
             type: object
             additionalProperties: {}
           readOnly: true
+          description: Server-authoritative tariff bracket calculation preview.
         client_submission_id:
           type: string
           format: uuid
@@ -1343,6 +1445,8 @@ components:
           type: string
           nullable: true
           readOnly: true
+          description: Permission-checked image endpoint reference, or null when no
+            image was attached.
       required:
       - account_number
       - billing_period
@@ -1380,27 +1484,29 @@ components:
         billing_period:
           type: string
           minLength: 1
-          description: Billing period in YYYY-MM format.
+          description: Billing Period in strict YYYY-MM format; month must be 01 through
+            12.
           maxLength: 7
         reading_date:
           type: string
           format: date
-          description: Observation date in YYYY-MM-DD format.
+          description: Observation date in YYYY-MM-DD format; future dates are rejected.
         current_reading:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
-          description: Current meter index value.
+          description: Non-negative meter index with at most 3 decimal places.
         remarks:
           type: string
           default: ''
-          description: Optional field notes or physical conditions.
+          description: Optional field notes or physical conditions; defaults to an
+            empty string.
         meter_condition:
           allOf:
           - $ref: '#/components/schemas/MeterConditionEnum'
           default: normal
           description: |-
-            Observational meter condition; defaults to normal.
+            Observational Meter Condition; one of normal, damaged, leaking, inaccessible, suspected_tampering, or other. Defaults to normal.
 
             * `normal` - normal
             * `damaged` - damaged
@@ -1412,11 +1518,13 @@ components:
           type: string
           format: binary
           nullable: true
-          description: Optional photograph of the meter display taken during reading.
+          description: Optional JPEG or PNG meter photograph; maximum 5 MiB (5,242,880
+            bytes).
         client_submission_id:
           type: string
           format: uuid
-          description: Client-generated unique submission UUID.
+          description: Stable client-generated UUID reused for every retry of the
+            queued observation.
       required:
       - account_number
       - billing_period

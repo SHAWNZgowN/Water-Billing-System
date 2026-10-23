@@ -36,6 +36,17 @@ class AuthenticationErrorSerializer(serializers.Serializer):
     )
 
 
+class IdempotencyConflictErrorSerializer(serializers.Serializer):
+    """Conflict payload returned when a queued UUID is reused with new data."""
+
+    detail = serializers.CharField()
+    code = serializers.CharField(default="idempotency_conflict")
+    client_submission_id = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+    )
+
+
 DETAIL_ERROR = OpenApiResponse(
     response=DetailErrorSerializer,
     description="Single-message error payload.",
@@ -93,11 +104,56 @@ NOT_FOUND = OpenApiResponse(
     ],
 )
 CONFLICT = OpenApiResponse(
-    response=DetailErrorSerializer,
+    response=IdempotencyConflictErrorSerializer,
     description=(
         "A client_submission_id was reused with a different payload; the original "
         "reading is unchanged (409)."
     ),
+    examples=[
+        OpenApiExample(
+            "Idempotency conflict",
+            value={
+                "detail": (
+                    "A submission with this client_submission_id already exists "
+                    "with different payload data."
+                ),
+                "code": "idempotency_conflict",
+                "client_submission_id": [
+                    "A submission with this client_submission_id already exists "
+                    "with different payload data."
+                ],
+            },
+            response_only=True,
+        )
+    ],
+)
+SUBMISSION_VALIDATION_ERROR = OpenApiResponse(
+    response=OpenApiTypes.OBJECT,
+    description=(
+        "Non-retryable validation or domain error. Keys identify request fields and "
+        "values are message lists; image type, content, and size failures also return 400."
+    ),
+    examples=[
+        OpenApiExample(
+            "Invalid reading precision",
+            value={"current_reading": ["Ensure that there are no more than 3 decimal places."]},
+            response_only=True,
+        ),
+        OpenApiExample(
+            "Duplicate account period",
+            value={
+                "billing_period": [
+                    "Reading for account 'ACC-2026-001' and period '2026-01' already exists."
+                ]
+            },
+            response_only=True,
+        ),
+        OpenApiExample(
+            "Image upload rejected",
+            value={"meter_image": ["Image size exceeds the maximum allowed limit of 5 MB."]},
+            response_only=True,
+        ),
+    ],
 )
 THROTTLED = OpenApiResponse(
     response=DetailErrorSerializer,
