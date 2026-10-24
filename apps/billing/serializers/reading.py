@@ -64,9 +64,7 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
         allow_null=True,
         default=None,
         validators=[validate_meter_reading_image],
-        help_text=(
-            "Optional JPEG or PNG meter photograph; maximum 5 MiB (5,242,880 bytes)."
-        ),
+        help_text=("Optional JPEG or PNG meter photograph; maximum 5 MiB (5,242,880 bytes)."),
     )
     client_submission_id = serializers.UUIDField(
         required=True,
