@@ -105,15 +105,16 @@ def test_submission_contract_documents_validation_authority_and_conflicts():
     assert "server" in response_fields["estimated_amount"]["description"].lower()
     assert "multipart/form-data" in submission["description"]
 
-    conflict_ref = submission["responses"]["409"]["content"]["application/json"]["schema"][
-        "$ref"
-    ]
+    conflict_ref = submission["responses"]["409"]["content"]["application/json"]["schema"]["$ref"]
     conflict = schema["components"]["schemas"][conflict_ref.rsplit("/", 1)[-1]]
     assert {"detail", "code", "client_submission_id"} <= set(conflict["properties"])
     assert conflict["properties"]["code"]["default"] == "idempotency_conflict"
-    assert "idempotency_conflict" in submission["responses"]["409"]["content"][
-        "application/json"
-    ]["examples"]["IdempotencyConflict"]["value"]["code"]
+    assert (
+        "idempotency_conflict"
+        in submission["responses"]["409"]["content"]["application/json"]["examples"][
+            "IdempotencyConflict"
+        ]["value"]["code"]
+    )
     assert submission["responses"]["400"]["content"]["application/json"]["examples"]
 
 
