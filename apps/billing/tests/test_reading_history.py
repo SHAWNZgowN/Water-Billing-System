@@ -93,6 +93,12 @@ def admin_client(db):
 
 
 @pytest.fixture
+def supervisor_client(db):
+    SupervisorUserFactory(username="sup_hist_all")
+    return _auth_client_for("sup_hist_all")
+
+
+@pytest.fixture
 def billing_setup(db, reader):
     """Tariff plus one assigned account/meter covering all 2026 periods."""
     classification = AccountClassificationFactory(name="Residential History")
@@ -178,10 +184,16 @@ class TestReadingHistoryAuthentication:
         client = _auth_client_for("cashier_hist")
         assert client.get(reverse("plumber-readings")).status_code == status.HTTP_403_FORBIDDEN
 
-    def test_supervisor_forbidden(self, db):
+    def test_supervisor_can_read_history_for_support(self, db):
         SupervisorUserFactory(username="sup_hist")
         client = _auth_client_for("sup_hist")
-        assert client.get(reverse("plumber-readings")).status_code == status.HTTP_403_FORBIDDEN
+        assert client.get(reverse("plumber-readings")).status_code == status.HTTP_200_OK
+
+    def test_supervisor_cannot_submit_through_history_alias(self, db):
+        SupervisorUserFactory(username="sup_hist_submit")
+        client = _auth_client_for("sup_hist_submit")
+        resp = client.post(reverse("plumber-readings"), {}, format="json")
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
 
     def test_detail_route_name_and_path(self, db):
         assert reverse("plumber-readings") == "/api/v1/plumber/readings/"
@@ -327,7 +339,7 @@ class TestReadingHistoryDetail:
 
 
 @pytest.mark.django_db
-class TestReadingHistoryAdminVisibility:
+class TestReadingHistoryStaffVisibility:
     def test_admin_sees_all_readings(self, admin_client, reader, other_reader):
         _make_reading(reader, period="2026-01")
         _make_reading(other_reader, period="2026-01")
@@ -355,6 +367,27 @@ class TestReadingHistoryAdminVisibility:
     def test_admin_detail_not_found(self, admin_client):
         url = reverse("plumber-reading-detail", kwargs={"reading_id": 999999})
         assert admin_client.get(url).status_code == status.HTTP_404_NOT_FOUND
+
+    def test_supervisor_sees_all_readings_for_audit(self, supervisor_client, reader, other_reader):
+        _make_reading(reader, period="2026-01")
+        _make_reading(other_reader, period="2026-02")
+
+        resp = supervisor_client.get(reverse("plumber-readings"))
+        assert resp.status_code == status.HTTP_200_OK
+        assert {entry["billing_period"] for entry in resp.json()} == {"2026-01", "2026-02"}
+
+    def test_supervisor_can_filter_by_reader(self, supervisor_client, reader, other_reader):
+        own = _make_reading(reader, period="2026-01")
+        _make_reading(other_reader, period="2026-02")
+
+        resp = supervisor_client.get(reverse("plumber-readings") + f"?reader_id={reader.pk}")
+        assert resp.status_code == status.HTTP_200_OK
+        assert [entry["reading_id"] for entry in resp.json()] == [own.pk]
+
+    def test_supervisor_can_retrieve_any_detail(self, supervisor_client, reader):
+        reading = _make_reading(reader, period="2026-03")
+        url = reverse("plumber-reading-detail", kwargs={"reading_id": reading.pk})
+        assert supervisor_client.get(url).status_code == status.HTTP_200_OK
 
 
 @pytest.mark.django_db
@@ -400,9 +433,34 @@ class TestReadingHistorySecureImages:
         url = reverse("plumber-reading-image", kwargs={"reading_id": reading_with_image.pk})
         own = reader_client.get(url)
         assert own.status_code == status.HTTP_200_OK
+        assert own.headers["X-Content-Type-Options"] == "nosniff"
+        assert own.headers["Content-Disposition"] == "inline"
+        assert own.headers["Content-Type"] in ("image/jpeg", "image/jpg")
         own.close()
         assert other_client.get(url).status_code == status.HTTP_403_FORBIDDEN
         assert APIClient().get(url).status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_admin_and_supervisor_can_retrieve_any_image(
+        self, admin_client, supervisor_client, reading_with_image
+    ):
+        url = reverse("plumber-reading-image", kwargs={"reading_id": reading_with_image.pk})
+        for client in (admin_client, supervisor_client):
+            resp = client.get(url)
+            assert resp.status_code == status.HTTP_200_OK
+            assert resp.headers["X-Content-Type-Options"] == "nosniff"
+            resp.close()
+
+    def test_reading_without_image_returns_404(self, reader_client, admin_client, reader):
+        reading = _make_reading(reader, period="2026-06")
+        url = reverse("plumber-reading-image", kwargs={"reading_id": reading.pk})
+        for client in (reader_client, admin_client):
+            resp = client.get(url)
+            assert resp.status_code == status.HTTP_404_NOT_FOUND
+            assert resp.json()["detail"] == "Reading does not have an attached meter image."
+
+    def test_missing_reading_image_returns_404_to_permitted_role(self, admin_client):
+        url = reverse("plumber-reading-image", kwargs={"reading_id": 999999})
+        assert admin_client.get(url).status_code == status.HTTP_404_NOT_FOUND
 
 
 @pytest.mark.django_db

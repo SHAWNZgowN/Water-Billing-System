@@ -208,6 +208,85 @@ def test_worklist_contract_documents_identity_ordering_state_and_writability():
     assert [item["sequence"] for item in example[0]["stops"]] == [1, 2]
 
 
+def test_reading_history_contract_documents_fields_filters_and_visibility():
+    schema = _generated_schema()
+
+    listing = schema["paths"]["/api/v1/plumber/readings/"]["get"]
+    parameters = {parameter["name"] for parameter in listing["parameters"]}
+    assert {"billing_period", "status", "reader_id"} <= parameters
+    assert {"200", "400", "401", "403"} <= set(listing["responses"])
+    description = listing["description"]
+    assert "only their own readings" in description
+    assert "Supervisors and Administrators" in description
+    assert "empty JSON array" in description
+
+    detail = schema["paths"]["/api/v1/plumber/readings/{reading_id}/"]["get"]
+    assert {"200", "401", "403", "404"} <= set(detail["responses"])
+    assert "404" in detail["description"]
+    assert "Supervisors and Administrators" in detail["description"]
+
+    history = schema["components"]["schemas"]["ReadingHistory"]["properties"]
+    expected_fields = {
+        "reading_id",
+        "status",
+        "account_number",
+        "meter_serial_number",
+        "billing_period",
+        "reading_date",
+        "current_reading",
+        "previous_reading",
+        "consumption",
+        "is_abnormal",
+        "meter_condition",
+        "route_stop_id",
+        "remarks",
+        "rejection_reason",
+        "client_submission_id",
+        "is_billable",
+        "has_image",
+        "image_url",
+    }
+    assert expected_fields <= set(history)
+    assert "Meter Condition" in history["meter_condition"]["description"]
+    assert "remarks" in history["remarks"]["description"].lower()
+    assert "Review Status" in history["status"]["description"]
+    assert "rejected" in history["rejection_reason"]["description"]
+    assert "billability" in history["is_billable"]["description"]
+    assert "idempotency UUID" in history["client_submission_id"]["description"]
+    assert "Bearer" in history["image_url"]["description"]
+
+    examples = _response_examples(listing, "200")
+    populated = next(example["value"] for example in examples.values() if example["value"])
+    assert {
+        "current_reading",
+        "meter_condition",
+        "remarks",
+        "status",
+        "rejection_reason",
+        "is_billable",
+        "client_submission_id",
+    } <= set(populated[0])
+    assert _response_examples(detail, "200")
+
+
+def test_image_contract_documents_auth_access_missing_and_content_handling():
+    schema = _generated_schema()
+    image = schema["paths"]["/api/v1/plumber/readings/{reading_id}/image/"]["get"]
+
+    description = image["description"]
+    assert "Authorization: Bearer" in description
+    assert "submitting Plumber" in description
+    assert "Supervisors" in description and "Administrators" in description
+    assert "403" in description and "401" in description
+    assert "without an attached image returns 404" in description
+    assert "nosniff" in description and "Content-Disposition: inline" in description
+    assert "authenticated request" in description
+    assert any("jwtAuth" in requirement for requirement in image["security"])
+    assert {"200", "401", "403", "404"} <= set(image["responses"])
+    assert {"image/jpeg", "image/png"} <= set(image["responses"]["200"]["content"])
+    assert image["responses"]["404"]["content"]["application/json"]["examples"]
+
+
 def test_swagger_ui_and_schema_available_in_development(client):
     """DEBUG=True exposes the developer docs; pytest-django defaults DEBUG to False."""
     import config.urls

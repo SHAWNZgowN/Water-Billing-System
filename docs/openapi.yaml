@@ -193,25 +193,33 @@ paths:
   /api/v1/plumber/readings/:
     get:
       operationId: plumber_readings_list
-      description: List the caller's submitted readings with review state, billability,
-        client submission identity, and a permission-checked image reference. Meter
-        Readers see only their own readings.
+      description: List submitted readings with the submitted values, Meter Condition,
+        remarks, Reading Review Status, rejection reason, billability, client submission
+        identity, and a permission-checked image reference. A Meter Reader sees only
+        their own readings and ``reader_id`` is ignored. Supervisors and Administrators
+        see all readings read-only for support and audit and may filter by ``reader_id``.
+        Filter by ``billing_period`` or ``status``; no match returns an empty JSON
+        array. Cashiers, Billing Clerks, and other staff roles receive 403; anonymous
+        callers receive 401.
       parameters:
       - in: query
         name: billing_period
         schema:
           type: string
-        description: Filter by Billing Period in YYYY-MM format.
+        description: Exact Billing Period filter in YYYY-MM format. Invalid values
+          return 400; a valid period with no readings returns an empty array.
       - in: query
         name: reader_id
         schema:
           type: integer
-        description: Filter by submitting user ID. Administrators only.
+        description: Filter by submitting Meter Reader user ID. Supervisors and Administrators
+          only; ignored for Meter Readers.
       - in: query
         name: status
         schema:
           type: string
-        description: Filter by Reading Review Status (pending, held, approved, rejected).
+        description: 'Exact Reading Review Status filter: pending, held, approved,
+          or rejected. Invalid values return 400.'
       tags:
       - plumber
       security:
@@ -224,7 +232,30 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ReadingHistory'
-          description: ''
+              examples:
+                SubmittedReadingWithReviewOutcome:
+                  value:
+                  - reading_id: 555
+                    status: pending
+                    account_number: ACC-2026-001
+                    meter_serial_number: MTR-2026-001
+                    billing_period: 2026-01
+                    reading_date: '2026-01-15'
+                    current_reading: '120.500'
+                    previous_reading: '110.000'
+                    consumption: '10.500'
+                    is_abnormal: false
+                    meter_condition: normal
+                    route_stop_id: 101
+                    remarks: Meter clear and readable
+                    rejection_reason: ''
+                    client_submission_id: c8a74e50-2d7c-48c9-bb2e-33671a5ff634
+                    is_billable: false
+                    has_image: true
+                    image_url: /api/v1/plumber/readings/555/image/
+                  summary: Submitted reading with review outcome
+          description: The caller's visible readings, newest reading date first then
+            Water Account. No pagination in V1; no matches returns ``[]``.
         '400':
           content:
             application/json:
@@ -392,8 +423,13 @@ paths:
   /api/v1/plumber/readings/{reading_id}/:
     get:
       operationId: plumber_readings_detail
-      description: Retrieve one submitted reading. Foreign readings are 404 for Meter
-        Readers; Administrators may inspect any reading.
+      description: Retrieve one submitted reading with the submitted values, Meter
+        Condition, remarks, Reading Review Status, rejection reason, billability,
+        client submission identity, and image reference. A Meter Reader may retrieve
+        only their own reading; another reader's reading is 404. Supervisors and Administrators
+        may retrieve any reading read-only for support and audit. A nonexistent reading
+        is also 404. Cashiers, Billing Clerks, and other staff roles receive 403;
+        anonymous callers receive 401.
       parameters:
       - in: path
         name: reading_id
@@ -410,7 +446,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReadingHistory'
-          description: ''
+              examples:
+                ReadingDetailWithReviewOutcomeAndImageReference:
+                  value:
+                    reading_id: 555
+                    status: approved
+                    account_number: ACC-2026-001
+                    meter_serial_number: MTR-2026-001
+                    billing_period: 2026-01
+                    reading_date: '2026-01-15'
+                    current_reading: '120.500'
+                    previous_reading: '110.000'
+                    consumption: '10.500'
+                    is_abnormal: false
+                    meter_condition: normal
+                    route_stop_id: 101
+                    remarks: Meter clear and readable
+                    rejection_reason: ''
+                    client_submission_id: c8a74e50-2d7c-48c9-bb2e-33671a5ff634
+                    is_billable: true
+                    has_image: true
+                    image_url: /api/v1/plumber/readings/555/image/
+                  summary: Reading detail with review outcome and image reference
+          description: One reading with its submitted values and server outcome.
         '401':
           content:
             application/json:
@@ -451,18 +509,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/DetailError'
               examples:
-                RecordNotFound:
+                ReadingNotVisibleToTheCaller:
                   value:
                     detail: Not found.
-                  summary: Record not found
-          description: Record does not exist, is not visible to the caller, or has
-            no image (404).
+                  summary: Reading not visible to the caller
+          description: The reading does not exist or is not visible to the caller.
+            A foreign reading is 404 for a Meter Reader so the response does not confirm
+            that another reader's record exists.
   /api/v1/plumber/readings/{reading_id}/image/:
     get:
       operationId: plumber_readings_image_retrieve
-      description: Stream a meter reading image (JPEG or PNG). Allowed for the submitting
-        Plumber, Supervisors, and Administrators; other callers receive 403 (401 when
-        anonymous). Fetch with the bearer token, not as a public media URL.
+      description: 'Stream a stored meter image (JPEG or PNG) through a permission-checked
+        endpoint. Authentication is required on every request: send ``Authorization:
+        Bearer <access>`` with the request; the URL is not a public media path and
+        must never be treated as one or called without the token. The submitting Plumber
+        may read their own image, Supervisors and Administrators may read any image
+        for support and audit, other Plumbers and Cashier/Billing Clerk roles receive
+        403, and anonymous callers receive 401. A reading without an attached image
+        returns 404. Success returns the image bytes with ``Content-Type: image/jpeg``
+        or ``image/png``, plus ``X-Content-Type-Options: nosniff`` and ``Content-Disposition:
+        inline``. The client must fetch the bytes with an authenticated request (for
+        example ``fetch`` with the Authorization header, then a blob/local file) and
+        must not put a bare image URL into an unauthenticated image component.'
       parameters:
       - in: path
         name: reading_id
@@ -526,12 +594,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/DetailError'
               examples:
-                RecordNotFound:
+                ReadingHasNoAttachedImage:
                   value:
-                    detail: Not found.
-                  summary: Record not found
-          description: Record does not exist, is not visible to the caller, or has
-            no image (404).
+                    detail: Reading does not have an attached meter image.
+                  summary: Reading has no attached image
+          description: 'The reading does not exist, or it exists but has no attached
+            meter image. The response is ``{"detail": "..."}``.'
   /api/v1/plumber/smoke/:
     get:
       operationId: plumber_smoke_retrieve
@@ -1556,77 +1624,110 @@ components:
       - version
     ReadingHistory:
       type: object
-      description: One submitted meter reading with review and idempotency identity.
+      description: One submitted meter reading with submitted values and server outcome.
       properties:
         reading_id:
           type: integer
           readOnly: true
+          description: Server-assigned Meter Reading identity; use it for the detail
+            and image endpoints.
         status:
           allOf:
           - $ref: '#/components/schemas/StatusEnum'
           readOnly: true
+          description: |-
+            Reading Review Status decided by the backend: pending, held, approved, or rejected. Clients must display it, not infer it.
+
+            * `pending` - pending
+            * `held` - held
+            * `approved` - approved
+            * `rejected` - rejected
         account_number:
           type: string
           readOnly: true
+          description: Water Account number of the submitted observation.
         meter_serial_number:
           type: string
           readOnly: true
+          description: Meter serial number of the submitted observation.
         billing_period:
           type: string
           readOnly: true
+          description: Billing Period of the observation in YYYY-MM format.
         reading_date:
           type: string
           format: date
           readOnly: true
+          description: Field observation date in YYYY-MM-DD format.
         current_reading:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
+          description: Meter index submitted by the Meter Reader.
         previous_reading:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
+          description: Previous applicable reading selected by the server; clients
+            must not recompute it.
         consumption:
           type: string
           format: decimal
           pattern: ^-?\d{0,7}(?:\.\d{0,3})?$
           readOnly: true
+          description: Server-calculated consumption (current minus previous reading).
         is_abnormal:
           type: boolean
           readOnly: true
+          description: Server-calculated abnormal-consumption flag.
         meter_condition:
           type: string
           readOnly: true
+          description: 'Submitted observational Meter Condition: normal, damaged,
+            leaking, inaccessible, suspected_tampering, or other. It does not change
+            review status or billability.'
         route_stop_id:
           type: integer
           readOnly: true
           nullable: true
+          description: Route Stop linked to the observation, or null for staff-imported
+            readings that have no Route Stop.
         remarks:
           type: string
           readOnly: true
           default: ''
+          description: Optional remarks submitted with the observation.
         rejection_reason:
           type: string
           readOnly: true
           default: ''
+          description: Reviewer reason when status is rejected; empty otherwise. Display
+            it with the rejected status.
         client_submission_id:
           type: string
           format: uuid
           readOnly: true
           nullable: true
+          description: Client-generated idempotency UUID scoped to the submitting
+            user, or null for staff-imported readings.
         is_billable:
           type: boolean
           readOnly: true
+          description: Server-authoritative billability; true only when the reading
+            is approved and eligible for billing.
         has_image:
           type: boolean
           readOnly: true
           default: false
+          description: Whether a meter image is attached to the reading.
         image_url:
           type: string
           readOnly: true
           nullable: true
+          description: Permission-checked image endpoint path to fetch with the Bearer
+            token. Never a public media URL; null when no image is attached.
       required:
       - account_number
       - billing_period

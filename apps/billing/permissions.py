@@ -1,4 +1,4 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 ADMIN_GROUP_NAME = "Administrator"
 SUPERVISOR_GROUP_NAME = "Supervisor"
@@ -162,3 +162,18 @@ class IsPlumber(BasePermission):
 
     def has_permission(self, request, view):
         return is_plumber(request.user)
+
+
+class IsReadingHistoryReader(BasePermission):
+    """DRF permission for the reading-history endpoints.
+
+    Read requests are open to Plumbers, Supervisors, and Administrators so
+    support and audit staff can inspect submitted readings. Write requests on
+    the shared collection path are the submission alias and stay restricted to
+    Plumbers and Administrators.
+    """
+
+    def has_permission(self, request, view):
+        if request.method in SAFE_METHODS:
+            return is_plumber_or_admin(request.user) or is_supervisor_or_admin(request.user)
+        return is_plumber_or_admin(request.user)

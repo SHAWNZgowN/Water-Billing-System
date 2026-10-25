@@ -92,6 +92,11 @@ INVALID_REFRESH_EXAMPLE = OpenApiExample(
     value={"detail": "Token is expired"},
     response_only=True,
 )
+IMAGE_MISSING_EXAMPLE = OpenApiExample(
+    "Reading has no attached image",
+    value={"detail": "Reading does not have an attached meter image."},
+    response_only=True,
+)
 
 
 @extend_schema_view(
@@ -286,12 +291,30 @@ def process_plumber_submission(request):
         (200, "image/png"): OpenApiTypes.BINARY,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
-        404: NOT_FOUND,
+        404: OpenApiResponse(
+            response=NOT_FOUND.response,
+            description=(
+                "The reading does not exist, or it exists but has no attached "
+                'meter image. The response is ``{"detail": "..."}``.'
+            ),
+            examples=[IMAGE_MISSING_EXAMPLE],
+        ),
     },
     description=(
-        "Stream a meter reading image (JPEG or PNG). Allowed for the submitting "
-        "Plumber, Supervisors, and Administrators; other callers receive 403 (401 "
-        "when anonymous). Fetch with the bearer token, not as a public media URL."
+        "Stream a stored meter image (JPEG or PNG) through a permission-checked "
+        "endpoint. Authentication is required on every request: send "
+        "``Authorization: Bearer <access>`` with the request; the URL is not a "
+        "public media path and must never be treated as one or called without "
+        "the token. The submitting Plumber may read their own image, Supervisors "
+        "and Administrators may read any image for support and audit, other "
+        "Plumbers and Cashier/Billing Clerk roles receive 403, and anonymous "
+        "callers receive 401. A reading without an attached image returns 404. "
+        "Success returns the image bytes with ``Content-Type: image/jpeg`` or "
+        "``image/png``, plus ``X-Content-Type-Options: nosniff`` and "
+        "``Content-Disposition: inline``. The client must fetch the bytes with an "
+        "authenticated request (for example ``fetch`` with the Authorization "
+        "header, then a blob/local file) and must not put a bare image URL into "
+        "an unauthenticated image component."
     ),
 )
 @api_view(["GET"])

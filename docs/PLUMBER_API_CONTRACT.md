@@ -184,15 +184,17 @@ The backend role names are `Plumber` (the Meter Reader role), `Supervisor`,
 | Token obtain / refresh | Any active account | Any active account | Any active account | Any active account | Allowed (valid credentials) |
 | Worklist list / detail | Own active assignments | `403` | Active assignments by default; any detail for support | `403` | `401` |
 | Reading submission | Own assigned Route Stops | `403` | Support submission | `403` | `401` |
-| Reading history / detail | Own submissions | `403` | All submissions | `403` | `401` |
+| Reading history / detail | Own submissions | All submissions (read-only) | All submissions | `403` | `401` |
 | Meter image | Submitting Plumber only | Any reading | Any reading | `403` | `401` |
 | Plumber smoke test | `200` | `403` | `200` | `403` | `401` |
 
 A Plumber asking for another reader's assignment receives `404`, not `403`, so
-the response does not confirm that a foreign record exists. Route Assignment
-worklist visibility is intentionally Administrator-only for support; Supervisors
-manage Routes and assignments through the staff administration surface instead of
-the mobile worklist.
+the response does not confirm that a foreign record exists. The same rule applies
+to reading history and detail: another reader's record is `404` for a Meter
+Reader. Supervisors and Administrators may read any submitted reading read-only
+for support and audit. Route Assignment worklist visibility remains
+Administrator-only for support; Supervisors manage Routes and assignments
+through the staff administration surface instead of the mobile worklist.
 
 ### Rate throttling
 
@@ -663,22 +665,208 @@ Retry-After: 42
 
 ---
 
+## Reading History and Review Outcomes
+
+Reading history is the Meter Reader's record of what reached the backend. It is
+read-only: corrections and deletions are not part of V1. Use it to confirm the
+server outcome of queued submissions, not to recompute billing values.
+
+### List submitted readings
+
+`GET /api/v1/plumber/readings/`
+
+| Query parameter | Applies to | Description |
+|---|---|---|
+| `billing_period` | All callers | Exact Billing Period in `YYYY-MM` format. Invalid values return `400`. |
+| `status` | All callers | Exact Reading Review Status: `pending`, `held`, `approved`, or `rejected`. Invalid values return `400`. |
+| `reader_id` | Supervisors and Administrators | Filter by submitting Meter Reader user ID. Ignored for Meter Readers. |
+
+Filters combine with AND. A valid filter that matches nothing returns an empty
+JSON array `[]`, not `404`. There is no pagination in V1. Results are ordered by
+newest `reading_date` first, then Water Account number.
+
+### Visibility rules
+
+| Caller | List | Detail | Notes |
+|---|---|---|---|
+| Meter Reader (`Plumber`) | Own submitted readings | Own reading | Another reader's record is `404`; `reader_id` is ignored, never honoured. |
+| Supervisor | All readings (read-only) | Any reading | Support and audit visibility. Optional `reader_id` narrows the list. |
+| Administrator | All readings | Any reading | Support and audit visibility. Optional `reader_id` narrows the list. |
+| Cashier / Billing Clerk / other staff | `403` | `403` | Not part of the mobile Meter Reader surface. |
+| Anonymous | `401` | `401` | No token, or an invalid/expired token. |
+
+A Meter Reader cannot widen their scope with `reader_id`, guessed reading IDs, or
+an image URL. Reading history and detail hide foreign records with `404` so their
+existence is not confirmed, while image access to a foreign reading is refused
+explicitly with `403` so the client can show an authorization message instead of
+"no image".
+
+### Retrieve one reading
+
+`GET /api/v1/plumber/readings/<reading_id>/`
+
+Returns the same object shape as one list entry. A nonexistent reading and a
+reading that is not visible to the caller both return `404` with
+`{"detail": "Not found."}`. `PUT`, `PATCH`, and `DELETE` return `405`; history is
+read-only.
+
+### Reading history fields
+
+Every list entry and the detail response use the same shape:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `reading_id` | integer | Server-assigned Meter Reading identity. Use it for the detail and image endpoints. |
+| `status` | string | Reading Review Status decided by the backend: `pending`, `held`, `approved`, or `rejected`. |
+| `account_number` | string | Water Account number of the submitted observation. |
+| `meter_serial_number` | string | Meter serial number of the submitted observation. |
+| `billing_period` | string | Billing Period in `YYYY-MM` format. |
+| `reading_date` | string (date) | Field observation date in `YYYY-MM-DD` format. |
+| `current_reading` | decimal string | Meter index submitted by the Meter Reader. |
+| `previous_reading` | decimal string | Server-selected previous applicable reading. Client must display, not recompute. |
+| `consumption` | decimal string | Server-calculated `current_reading - previous_reading`. |
+| `is_abnormal` | boolean | Server-calculated abnormal-consumption flag. |
+| `meter_condition` | string | Submitted observational Meter Condition: `normal`, `damaged`, `leaking`, `inaccessible`, `suspected_tampering`, or `other`. |
+| `route_stop_id` | integer or null | Route Stop recorded for the observation; `null` for staff CSV-imported readings. |
+| `remarks` | string | Optional remarks submitted with the observation; `""` when none. |
+| `rejection_reason` | string | Reviewer reason when `status` is `rejected`; `""` otherwise. |
+| `client_submission_id` | UUID string or null | Client-generated idempotency UUID scoped to the submitting user; `null` for staff CSV-imported readings. |
+| `is_billable` | boolean | Server-authoritative billability: `true` only for an approved reading eligible for billing. |
+| `has_image` | boolean | Whether a meter image is attached. |
+| `image_url` | string or null | Permission-checked image endpoint path to fetch with the Bearer token; `null` when no image exists. Never a public media URL. |
+
+`meter_condition` is field observation only. It does not change `status`,
+`is_abnormal`, or `is_billable`. `status`, `is_billable`, and
+`rejection_reason` are server decisions: display them rather than deriving them
+from submitted values.
+
+```json
+[
+  {
+    "reading_id": 555,
+    "status": "pending",
+    "account_number": "ACC-2026-001",
+    "meter_serial_number": "MTR-2026-001",
+    "billing_period": "2026-01",
+    "reading_date": "2026-01-15",
+    "current_reading": "120.500",
+    "previous_reading": "110.000",
+    "consumption": "10.500",
+    "is_abnormal": false,
+    "meter_condition": "normal",
+    "route_stop_id": 101,
+    "remarks": "Meter clear and readable",
+    "rejection_reason": "",
+    "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
+    "is_billable": false,
+    "has_image": true,
+    "image_url": "/api/v1/plumber/readings/555/image/"
+  }
+]
+```
+
+A filter with no matches returns `[]`:
+
+```json
+[]
+```
+
+### Reading history errors
+
+| Status | Meaning | Example body |
+|---|---|---|
+| `400` | Invalid `billing_period`, `status`, or `reader_id`. | `{"detail": "Invalid billing period format '2026-13'. Expected YYYY-MM."}` |
+| `401` | Missing, malformed, or expired access token. | See [Authentication failures](#authentication-failures). |
+| `403` | Authenticated role is not a Meter Reader, Supervisor, or Administrator. | `{"detail": "You do not have permission to perform this action."}` |
+| `404` | Detail record does not exist or is foreign to a Meter Reader. | `{"detail": "Not found."}` |
+
+---
+
 ## Secure Image Retrieval Endpoint
 
 ### Endpoint
+
 `GET /api/v1/plumber/readings/<int:reading_id>/image/`
 
-### Authorization Rules
-- **Submitting Plumber**: Permitted to stream and view their own uploaded meter reading images.
-- **Supervisor & Administrator**: Permitted to stream and view any meter reading image for review and auditing.
-- **Other Plumbers**: `HTTP 403 Forbidden` (strictly prevents cross-account data leakage / IDOR).
-- **Cashiers / Unauthorized Roles**: `HTTP 403 Forbidden`.
-- **Unauthenticated**: `HTTP 401 Unauthorized`.
+Images are evidence attached to a reading. The endpoint is the only supported
+way to retrieve them. Never use a raw storage or `/media/` path: such a path is
+not part of the contract and may be unavailable or unprotected.
 
-### Security Features
-- Serves images with header `X-Content-Type-Options: nosniff`.
-- Serves images with header `Content-Disposition: inline`.
-- Returns `HTTP 404 Not Found` if the reading does not have an attached image.
+### Authentication is required
+
+Every request must carry the access token:
+
+```http
+GET /api/v1/plumber/readings/555/image/ HTTP/1.1
+Host: example.test
+Authorization: Bearer <access_token>
+```
+
+The URL does not accept a token in the query string, and it is not a public
+media URL. Do not pass `image_url` directly to an unauthenticated `<img src>` or
+equivalent component: that request omits the bearer token and returns `401`.
+
+Fetch the bytes through an authenticated request, then hand the local blob/file
+to the UI. For example:
+
+```js
+const response = await fetch(`${baseUrl}${reading.image_url}`, {
+  headers: { Authorization: `Bearer ${accessToken}` },
+});
+if (response.status === 401) {
+  // Refresh once, or re-authenticate.
+} else if (response.status === 403) {
+  // Not permitted (for example, another reader's reading). Show an
+  // authorization message; do not retry.
+} else if (response.status === 404) {
+  // The reading or its image does not exist. Show "no image"; do not retry.
+} else if (response.ok) {
+  const imageBlob = await response.blob(); // e.g. image/jpeg or image/png
+}
+```
+
+### Authorization rules
+
+| Caller | Result |
+|---|---|
+| Submitting Meter Reader | `200` for their own reading's image. |
+| Supervisor | `200` for any reading's image, for review and audit. |
+| Administrator | `200` for any reading's image, for support and audit. |
+| Other Meter Reader | `403`; cross-reader image access is refused. |
+| Cashier / Billing Clerk / other staff | `403`. |
+| Anonymous | `401`. |
+
+### Missing image and missing reading
+
+- A reading that exists but has no attached image returns `404` with
+  `{"detail": "Reading does not have an attached meter image."}`.
+- A nonexistent reading returns `404` with `{"detail": "Not found."}`.
+- A foreign reading requested by a Meter Reader returns `403` with
+  `{"detail": "You do not have permission to view this meter reading image."}`
+  and does not expose the image bytes. Only a nonexistent reading or a reading
+  without an attached image returns `404`.
+
+`has_image` and `image_url` in history/detail/worklist tell the client whether
+fetching is worthwhile. When `has_image` is `false`, `image_url` is `null`; do
+not construct an image URL from `reading_id` alone.
+
+### Content handling and security headers
+
+- Supported stored formats are JPEG and PNG.
+- Successful responses stream the original image bytes.
+- `Content-Type` is `image/jpeg` or `image/png`.
+- `X-Content-Type-Options: nosniff` prevents content-type sniffing.
+- `Content-Disposition: inline` indicates displayable evidence, not a download.
+- Images attached to a reading are immutable under the V1 contract; a corrected
+  observation is a follow-up workflow, not an image replacement endpoint.
+
+### Image errors
+
+| Status | Meaning | Example body |
+|---|---|---|
+| `401` | Missing, malformed, or expired access token. | See [Authentication failures](#authentication-failures). |
+| `403` | Authenticated caller is not the submitting Meter Reader, a Supervisor, or an Administrator. | `{"detail": "You do not have permission to view this meter reading image."}` |
+| `404` | Reading does not exist, or it has no attached image. | `{"detail": "Reading does not have an attached meter image."}` |
 
 ---
 
