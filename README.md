@@ -4,6 +4,8 @@ A Django-based municipal water utility management and billing system designed fo
 
 The system digitizes customer records, meter management, offline analog meter reading CSV imports, supervisor exception disposition, progressive tiered tariff calculation, cashier payment posting, derived account balances, and administrative reports with a full audit trail.
 
+The versioned Plumber mobile API contract is published in [`docs/PLUMBER_API_CONTRACT.md`](docs/PLUMBER_API_CONTRACT.md), with the machine-readable artifact in [`docs/openapi.yaml`](docs/openapi.yaml) and capability status in [`docs/PLUMBER_MOBILE_API_AUDIT.md`](docs/PLUMBER_MOBILE_API_AUDIT.md).
+
 ---
 
 ## Table of Contents
@@ -258,26 +260,34 @@ CSV Import → Batch Preview & Validation → Supervisor Review → Bill Generat
 
 Run these verification commands to validate code formatting, migrations, system configuration, test coverage, and security:
 
-### 1. Code Style & Formatting (Ruff)
+### 1. Mobile API Contract Gate
+```bash
+python manage.py spectacular --file docs/openapi.yaml --validate
+git diff --exit-code -- docs/openapi.yaml
+pytest apps/billing/tests/test_api_contract.py
+```
+*Expected: Schema generates and validates, the committed contract does not drift, and all contract tests pass. CI runs the same checks in `.github/workflows/contract.yml`.*
+
+### 2. Code Style & Formatting (Ruff)
 ```bash
 ruff check .
 ruff format --check .
 ```
 *Expected: All checks passed, all files formatted.*
 
-### 2. Django Migrations Integrity Check
+### 3. Django Migrations Integrity Check
 ```bash
 python manage.py makemigrations --check --dry-run
 ```
 *Expected: No changes detected.*
 
-### 3. Django System Checks
+### 4. Django System Checks
 ```bash
 python manage.py check
 ```
 *Expected: System check identified no issues (0 silenced).*
 
-### 4. Production Deployment Security Check
+### 5. Production Deployment Security Check
 ```bash
 # Set required production environment variables
 $env:DJANGO_SECRET_KEY="production-secret-key-with-at-least-fifty-characters-for-deployment-check"
@@ -286,19 +296,19 @@ python manage.py check --deploy --settings=config.settings.production
 ```
 *Expected: System check identified no issues (0 silenced).*
 
-### 5. Automated Test Suite & Coverage Gate
+### 6. Automated Test Suite & Coverage Gate
 ```bash
 pytest --cov=apps --cov-report=term-missing
 ```
-*Expected: 505 passed, overall coverage >= 80% (baseline: 97%).*
+*Expected: All tests pass, overall coverage >= 80% (baseline: 97%).*
 
-### 6. Security Static Analysis (Bandit)
+### 7. Security Static Analysis (Bandit)
 ```bash
 bandit -r apps config -x tests,*/tests/*
 ```
 *Expected: No issues identified.*
 
-### 7. Dependency Vulnerability Audit (pip-audit)
+### 8. Dependency Vulnerability Audit (pip-audit)
 ```bash
 pip-audit -r requirements.txt
 ```
