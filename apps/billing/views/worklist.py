@@ -28,7 +28,13 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from ..models import MeterReading, RouteAssignment, RouteStop
 from ..models.route import BILLING_PERIOD_RE
 from ..permissions import IsPlumberOrAdministrator, is_admin
-from ..schema import FORBIDDEN, NOT_FOUND, UNAUTHORIZED, VALIDATION_ERROR
+from ..schema import (
+    FORBIDDEN,
+    NOT_FOUND,
+    PERIOD_VALIDATION_ERROR,
+    QUERY_VALIDATION_ERROR,
+    UNAUTHORIZED,
+)
 from ..serializers.worklist import WorklistAssignmentSerializer
 
 WORKLIST_ASSIGNMENT_EXAMPLE = OpenApiExample(
@@ -314,7 +320,7 @@ def _filtered_assignments(request):
             ),
             examples=[WORKLIST_ASSIGNMENT_EXAMPLE],
         ),
-        400: VALIDATION_ERROR,
+        400: QUERY_VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
     },
@@ -358,7 +364,7 @@ def plumber_worklist_view(request):
             ),
             examples=[WORKLIST_ASSIGNMENT_EXAMPLE],
         ),
-        400: VALIDATION_ERROR,
+        400: PERIOD_VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
         404: NOT_FOUND,

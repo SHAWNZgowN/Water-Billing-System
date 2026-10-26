@@ -4,6 +4,38 @@
 
 The Plumber mobile API provides authenticated, retry-safe endpoints for the Meter Reader client: JWT session handling, assigned Route Assignment worklists with ordered Route Stops, individual Meter Reading submission with server-side consumption and billing previews, reading history, and permission-checked meter images. Mobile submission never creates an official bill directly.
 
+## Reading Ingestion Workflows
+
+Two reading-ingestion paths coexist. They create the same kind of pending Meter
+Reading and enter the same supervisor review workflow, but they are not the same
+synchronization mechanism.
+
+### Staff-managed CSV import (not a mobile endpoint)
+
+- A Supervisor or Administrator uploads a route CSV through the staff Django
+  admin (`Reading Import Batches`). The batch is previewed, row-level validated,
+  explicitly confirmed, and audited. This workflow remains available as the
+  staff-managed and fallback offline path.
+- CSV confirmation creates Pending Meter Readings attributed to the uploader.
+  Imported records may have **no Route Stop**, **no `client_submission_id`**, no
+  attached image, and the default Meter Condition. These records remain valid
+  under this contract: `route_stop_id` and `client_submission_id` are `null`,
+  `has_image` is `false`, and `image_url` is `null`.
+- CSV import does not use the mobile retry protocol and is not represented by
+  any `/api/v1/plumber/` operation.
+
+### Individual mobile queued submission
+
+- The mobile client submits **one observation per request** to
+  `POST /api/v1/plumber/submission/` (or the `POST /api/v1/plumber/readings/`
+  alias) with a stable `client_submission_id`. A queued observation is retried
+  with the exact same payload and UUID.
+- There is **no mobile batch synchronization endpoint**. No `/batch/` or
+  `/sync/` route is part of this contract, and the mobile client must not depend
+  on one. Offline safety comes from individual idempotent submissions.
+- CSV upload and mobile submission must not be described as the same
+  synchronization workflow, and the mobile client must not upload CSV files.
+
 ## API Version and Change Coordination
 
 ### Version
@@ -398,11 +430,11 @@ completed because the reading has been submitted.
 
 ### Headers
 ```http
-Content-Type: application/json or multipart/form-data
+Content-Type: application/json, multipart/form-data, or application/x-www-form-urlencoded
 Authorization: Bearer <access_token>
 ```
 
-### Request Body (JSON or multipart/form-data)
+### Request Body (JSON, multipart/form-data, or form-urlencoded)
 
 | Field | Type | Required | Description | Example |
 |---|---|---|---|---|
@@ -413,10 +445,68 @@ Authorization: Bearer <access_token>
 | `current_reading` | decimal | Yes | Meter index value (>= 0.000, >= previous reading) | `"25.000"` |
 | `remarks` | string | No | Optional observation notes (default `""`) | `"Clean meter box"` |
 | `meter_condition` | enum | No | Observational condition: `normal`, `damaged`, `leaking`, `inaccessible`, `suspected_tampering`, or `other` (default `normal`) | `"normal"` |
-| `meter_image` | file | No | Optional meter photo (JPEG or PNG, max 5 MB) | `photo.jpg` |
+| `meter_image` | file | No | Optional meter photo (JPEG or PNG, max 5 MiB) | `photo.jpg` |
 | `client_submission_id` | UUID | Yes | Client-generated UUID v4 idempotency key | `"c8a74e50-2d7c-48c9-bb2e-33671a5ff634"` |
 
 *Note: The aliases `client_submission_uuid` and `submission_uuid` are also accepted for `client_submission_id`.*
+
+Representative JSON request:
+
+```json
+{
+  "account_number": "ACC-2026-001",
+  "meter_serial_number": "MTR-2026-001",
+  "billing_period": "2026-01",
+  "reading_date": "2026-01-15",
+  "current_reading": "25.000",
+  "remarks": "Clean meter box",
+  "meter_condition": "normal",
+  "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634"
+}
+```
+
+The same observation as `multipart/form-data` (image optional):
+
+```http
+POST /api/v1/plumber/submission/ HTTP/1.1
+Authorization: Bearer <access_token>
+Content-Type: multipart/form-data; boundary=----plumber
+
+------plumber
+Content-Disposition: form-data; name="account_number"
+
+ACC-2026-001
+------plumber
+Content-Disposition: form-data; name="meter_serial_number"
+
+MTR-2026-001
+------plumber
+Content-Disposition: form-data; name="billing_period"
+
+2026-01
+------plumber
+Content-Disposition: form-data; name="reading_date"
+
+2026-01-15
+------plumber
+Content-Disposition: form-data; name="current_reading"
+
+25.000
+------plumber
+Content-Disposition: form-data; name="meter_condition"
+
+normal
+------plumber
+Content-Disposition: form-data; name="client_submission_id"
+
+c8a74e50-2d7c-48c9-bb2e-33671a5ff634
+------plumber
+Content-Disposition: form-data; name="meter_image"; filename="meter.jpg"
+Content-Type: image/jpeg
+
+<JPEG bytes>
+------plumber--
+```
 
 The numeric contract is `current_reading >= 0.000` with no more than three
 fractional digits and no more than ten total digits. The upload limit is 5 MiB
@@ -512,7 +602,6 @@ of a possibly accepted observation must reuse the exact original payload and
 ```json
 {
   "reading_id": 42,
-  "id": 42,
   "status": "pending",
   "account_number": "ACC-2026-001",
   "meter_serial_number": "MTR-2026-001",
@@ -523,9 +612,8 @@ of a possibly accepted observation must reuse the exact original payload and
   "consumption": "15.000",
   "is_abnormal": false,
   "meter_condition": "normal",
+  "route_stop_id": 101,
   "remarks": "Clean meter box",
-  "tariff_id": 1,
-  "tariff_version": "Residential 2026-Q1",
   "tariff": {
     "id": 1,
     "name": "Residential 2026-Q1",
@@ -870,26 +958,95 @@ not construct an image URL from `reading_id` alone.
 
 ---
 
+## Deferred Capabilities and Known Limitations
+
+These capabilities are intentionally outside the `1.0.0` contract. They are
+recorded here so the mobile project does not build against behavior the backend
+has not promised.
+
+- **No mobile batch synchronization endpoint.** No `/api/v1/plumber/.../batch/`
+  or `/sync/` route exists or is planned for V1. Staff CSV import remains the
+  only batch path, and it is a staff-managed admin workflow.
+- **No mobile queue implementation in this repository.** Local SQLite queueing,
+  durable image files, connectivity monitoring, retry scheduling, and
+  synchronization screens belong to the separate mobile repository.
+- **No reading correction, update, or delete API.** History is read-only.
+  `PUT`, `PATCH`, and `DELETE` on a reading return `405`. A corrected
+  observation is a follow-up workflow; it cannot replace the original image or
+  reopen a rejected stop in V1.
+- **No image replacement endpoint.** An attached image is immutable for the
+  lifetime of the reading.
+- **No pagination.** Worklist and reading-history responses are complete JSON
+  arrays in V1.
+- **No generated TypeScript client or SDK.** The mobile repository starts with a
+  small typed wrapper and may adopt generation after the contract stabilizes.
+- **No GraphQL.** REST/DRF remains the contract.
+- **No Postman or Insomnia collection as the source of truth.** The committed
+  `docs/openapi.yaml` and this guide are authoritative.
+- **No maps, GPS, barcode scanning, push notifications, mobile payment
+  collection, or mobile supervisor workflows.**
+- **No complete OpenAPI for every staff/admin endpoint.** Staff payment routes
+  appear in the generated document because they share `/api/v1/`, but they are
+  not part of the mobile commitment.
+- **Refresh-token rotation and blacklisting are disabled.** A refresh token
+  remains valid for its full 7-day lifetime.
+
+## Mobile Repository Handoff Checklist
+
+- [ ] Target contract version `1.0.0` and API boundary `/api/v1/`.
+- [ ] Read this guide together with the generated [`docs/openapi.yaml`](openapi.yaml)
+      and the capability status in
+      [`docs/PLUMBER_MOBILE_API_AUDIT.md`](PLUMBER_MOBILE_API_AUDIT.md).
+- [ ] Implement JWT obtain/refresh against the documented lifetimes and failure
+      responses, storing tokens only in platform secure storage.
+- [ ] Implement the worklist from server-defined Route Stop order and trust the
+      server's `is_writable`, progress totals, previous reading, consumption,
+      abnormal flag, tariff preview, review status, billability, and rejection
+      reasons.
+- [ ] Generate one `client_submission_id` per queued observation, persist it with
+      the payload and image, and reuse it unchanged on every retry.
+- [ ] Classify retries exactly as the retry decision table specifies; never retry
+      `400`, `403`, or `409` unchanged.
+- [ ] Fetch meter images through the authenticated image endpoint, never through
+      a raw media URL or an unauthenticated image component.
+- [ ] Do not implement CSV upload, a mobile batch endpoint, or a second
+      synchronization protocol. Staff CSV import remains separate.
+- [ ] Keep the contract and mobile implementation coordinated through linked
+      backend/mobile issues or pull requests as described in
+      [API Version and Change Coordination](#api-version-and-change-coordination).
+- [ ] Re-run the contract checks below before either repository releases.
+
 ## Verification and Quality Gate Commands
 
 Run the following commands to execute and verify the quality and security gates:
 
 ```bash
-# 1. Code Quality & Formatting
+# 1. Mobile API contract gate (also run by .github/workflows/contract.yml)
+python manage.py spectacular --file docs/openapi.yaml --validate
+git diff --exit-code -- docs/openapi.yaml
+pytest apps/billing/tests/test_api_contract.py
+
+# 2. Code Quality & Formatting
 ruff check .
 ruff format --check .
 
-# 2. Django Model & Migration Checks
+# 3. Django Model & Migration Checks
 python manage.py makemigrations --check --dry-run
 python manage.py check
 
-# 3. Full Test Suite & Coverage
+# 4. Full Test Suite & Coverage
 pytest --cov=apps --cov-report=term-missing
 
-# 4. Security Scans
+# 5. Security Scans
 bandit -r apps config -x "*/tests/*"
 pip-audit -r requirements.txt
 
-# 5. Production Deployment Readiness Check
+# 6. Production Deployment Readiness Check
 python manage.py check --deploy --settings=config.settings.production
 ```
+
+The contract CI job fails if schema generation or validation fails, if
+`docs/openapi.yaml` differs from the regenerated artifact, or if any contract
+test fails. The contract tests also cover the human-guide operation coverage,
+CSV-import compatibility, and the absence of a mobile batch synchronization
+endpoint.

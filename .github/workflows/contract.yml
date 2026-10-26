@@ -1,0 +1,27 @@
+name: contract
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  api-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Generate and validate the OpenAPI contract
+        run: python manage.py spectacular --file docs/openapi.yaml --validate
+      - name: Fail when the published contract drifts
+        run: git diff --exit-code -- docs/openapi.yaml
+      - name: Run contract and compatibility tests
+        run: >
+          pytest
+          apps/billing/tests/test_api_contract.py
+          apps/billing/tests/test_reading_import_service.py
+          apps/billing/tests/test_reading_history.py

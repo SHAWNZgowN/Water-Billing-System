@@ -51,10 +51,6 @@ DETAIL_ERROR = OpenApiResponse(
     response=DetailErrorSerializer,
     description="Single-message error payload.",
 )
-VALIDATION_ERROR = OpenApiResponse(
-    response=OpenApiTypes.OBJECT,
-    description="Validation error; keys are request field names and values are message lists.",
-)
 UNAUTHORIZED = OpenApiResponse(
     response=AuthenticationErrorSerializer,
     description=(
@@ -101,6 +97,41 @@ NOT_FOUND = OpenApiResponse(
     description="Record does not exist, is not visible to the caller, or has no image (404).",
     examples=[
         OpenApiExample("Record not found", value={"detail": "Not found."}, response_only=True)
+    ],
+)
+QUERY_VALIDATION_ERROR = OpenApiResponse(
+    response=DetailErrorSerializer,
+    description=(
+        "Invalid query parameter. ``billing_period`` must be YYYY-MM, ``status`` "
+        "must be a documented enum value, and ``reader_id`` must be an integer (400)."
+    ),
+    examples=[
+        OpenApiExample(
+            "Invalid billing period",
+            value={"detail": "Invalid billing period format '2026-13'. Expected YYYY-MM."},
+            response_only=True,
+        ),
+        OpenApiExample(
+            "Invalid review status",
+            value={"detail": "Invalid status 'waiting'."},
+            response_only=True,
+        ),
+        OpenApiExample(
+            "Invalid reader id",
+            value={"detail": "Invalid reader_id."},
+            response_only=True,
+        ),
+    ],
+)
+PERIOD_VALIDATION_ERROR = OpenApiResponse(
+    response=DetailErrorSerializer,
+    description="Invalid ``billing_period`` query parameter; expected YYYY-MM (400).",
+    examples=[
+        OpenApiExample(
+            "Invalid billing period",
+            value={"detail": "Invalid billing period format '2026-13'. Expected YYYY-MM."},
+            response_only=True,
+        )
     ],
 )
 CONFLICT = OpenApiResponse(

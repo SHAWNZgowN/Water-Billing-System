@@ -38,10 +38,10 @@ from ..schema import (
     CONFLICT,
     FORBIDDEN,
     NOT_FOUND,
+    QUERY_VALIDATION_ERROR,
     SUBMISSION_VALIDATION_ERROR,
     THROTTLED,
     UNAUTHORIZED,
-    VALIDATION_ERROR,
 )
 from ..serializers import (
     PlumberReadingResponseSerializer,
@@ -49,7 +49,12 @@ from ..serializers import (
     ReadingHistorySerializer,
 )
 from ..throttling import PlumberUnsafeMethodThrottle
-from .plumber import process_plumber_submission
+from .plumber import (
+    SUBMISSION_CREATED_EXAMPLE,
+    SUBMISSION_REPLAY_EXAMPLE,
+    SUBMISSION_REQUEST_EXAMPLE,
+    process_plumber_submission,
+)
 
 READING_HISTORY_EXAMPLE = OpenApiExample(
     "Submitted reading with review outcome",
@@ -236,7 +241,7 @@ def _history_list_response(request):
             ),
             examples=[READING_HISTORY_EXAMPLE],
         ),
-        400: SUBMISSION_VALIDATION_ERROR,
+        400: QUERY_VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
     },
@@ -255,10 +260,25 @@ def _history_list_response(request):
     methods=["POST"],
     operation_id="plumber_readings_create",
     request=PlumberReadingSubmissionSerializer,
+    examples=[SUBMISSION_REQUEST_EXAMPLE],
     responses={
-        201: PlumberReadingResponseSerializer,
-        200: PlumberReadingResponseSerializer,
-        400: VALIDATION_ERROR,
+        201: OpenApiResponse(
+            response=PlumberReadingResponseSerializer,
+            description=(
+                "First accepted submission; one pending Meter Reading is persisted "
+                "with ``idempotent_replay`` false."
+            ),
+            examples=[SUBMISSION_CREATED_EXAMPLE],
+        ),
+        200: OpenApiResponse(
+            response=PlumberReadingResponseSerializer,
+            description=(
+                "Identical replay of the original ``client_submission_id`` payload; "
+                "the original reading is returned with ``idempotent_replay`` true."
+            ),
+            examples=[SUBMISSION_REPLAY_EXAMPLE],
+        ),
+        400: SUBMISSION_VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
         409: CONFLICT,

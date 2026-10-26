@@ -87,6 +87,26 @@ INVALID_CREDENTIALS_EXAMPLE = OpenApiExample(
     value={"detail": "No active account found with the given credentials"},
     response_only=True,
 )
+TOKEN_REQUEST_EXAMPLE = OpenApiExample(
+    "Login credentials",
+    value={
+        "username": "reader.maria",
+        "password": "correct horse battery staple",
+    },
+    request_only=True,
+    media_type="application/json",
+)
+TOKEN_REFRESH_REQUEST_EXAMPLE = OpenApiExample(
+    "Refresh credential",
+    value={
+        "refresh": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyMjAwMH0.signature"
+        )
+    },
+    request_only=True,
+    media_type="application/json",
+)
 INVALID_REFRESH_EXAMPLE = OpenApiExample(
     "Invalid or expired refresh token",
     value={"detail": "Token is expired"},
@@ -97,10 +117,80 @@ IMAGE_MISSING_EXAMPLE = OpenApiExample(
     value={"detail": "Reading does not have an attached meter image."},
     response_only=True,
 )
+SUBMISSION_REQUEST_EXAMPLE = OpenApiExample(
+    "Queued observation",
+    value={
+        "account_number": "ACC-2026-001",
+        "meter_serial_number": "MTR-2026-001",
+        "billing_period": "2026-01",
+        "reading_date": "2026-01-15",
+        "current_reading": "25.000",
+        "remarks": "Clean meter box",
+        "meter_condition": "normal",
+        "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
+    },
+    request_only=True,
+    media_type="application/json",
+)
+SUBMISSION_RESPONSE_BODY = {
+    "reading_id": 42,
+    "status": "pending",
+    "account_number": "ACC-2026-001",
+    "meter_serial_number": "MTR-2026-001",
+    "billing_period": "2026-01",
+    "reading_date": "2026-01-15",
+    "current_reading": "25.000",
+    "previous_reading": "10.000",
+    "consumption": "15.000",
+    "is_abnormal": False,
+    "meter_condition": "normal",
+    "route_stop_id": 101,
+    "remarks": "Clean meter box",
+    "tariff": {
+        "id": 1,
+        "name": "Residential 2026-Q1",
+        "version": "Residential 2026-Q1",
+        "effective_date": "2026-01-01",
+    },
+    "estimated_amount": "325.00",
+    "breakdown": [
+        {
+            "tier_order": 1,
+            "tier_name": "Tier 1",
+            "lower_bound": "0.000",
+            "upper_bound": "10.000",
+            "applicable_volume": "10.000",
+            "rate": "15.00",
+            "amount": "150.00",
+        },
+        {
+            "tier_order": 2,
+            "tier_name": "Tier 2",
+            "lower_bound": "10.000",
+            "upper_bound": None,
+            "applicable_volume": "5.000",
+            "rate": "25.00",
+            "amount": "125.00",
+        },
+    ],
+    "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
+    "meter_image": "/api/v1/plumber/readings/42/image/",
+}
+SUBMISSION_CREATED_EXAMPLE = OpenApiExample(
+    "First submission accepted",
+    value={**SUBMISSION_RESPONSE_BODY, "idempotent_replay": False},
+    response_only=True,
+)
+SUBMISSION_REPLAY_EXAMPLE = OpenApiExample(
+    "Identical queued retry replayed",
+    value={**SUBMISSION_RESPONSE_BODY, "idempotent_replay": True},
+    response_only=True,
+)
 
 
 @extend_schema_view(
     post=extend_schema(
+        examples=[TOKEN_REQUEST_EXAMPLE],
         responses={
             200: OpenApiResponse(
                 response=TokenObtainPairSerializer,
@@ -138,6 +228,7 @@ class ThrottledTokenObtainPairView(TokenObtainPairView):
 
 @extend_schema_view(
     post=extend_schema(
+        examples=[TOKEN_REFRESH_REQUEST_EXAMPLE],
         responses={
             200: OpenApiResponse(
                 response=TokenRefreshSerializer,
@@ -183,9 +274,24 @@ def plumber_smoke_test(request):
 
 @extend_schema(
     request=PlumberReadingSubmissionSerializer,
+    examples=[SUBMISSION_REQUEST_EXAMPLE],
     responses={
-        201: PlumberReadingResponseSerializer,
-        200: PlumberReadingResponseSerializer,
+        201: OpenApiResponse(
+            response=PlumberReadingResponseSerializer,
+            description=(
+                "First accepted submission; one pending Meter Reading is persisted "
+                "with ``idempotent_replay`` false."
+            ),
+            examples=[SUBMISSION_CREATED_EXAMPLE],
+        ),
+        200: OpenApiResponse(
+            response=PlumberReadingResponseSerializer,
+            description=(
+                "Identical replay of the original ``client_submission_id`` payload; "
+                "the original reading is returned with ``idempotent_replay`` true."
+            ),
+            examples=[SUBMISSION_REPLAY_EXAMPLE],
+        ),
         400: SUBMISSION_VALIDATION_ERROR,
         401: UNAUTHORIZED,
         403: FORBIDDEN,
