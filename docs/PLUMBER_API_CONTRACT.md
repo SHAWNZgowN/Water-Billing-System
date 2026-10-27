@@ -524,7 +524,13 @@ must not calculate or replace these values:
 - `consumption` is `current_reading - previous_reading`, calculated by the backend.
 - `is_abnormal` is calculated from the configured backend threshold.
 - `tariff`, `estimated_amount`, and `breakdown` are the backend's tariff preview;
-  submission never creates an official Bill.
+  submission never creates an official Bill. `estimated_amount` equals the tariff
+  base charge plus the sum of `breakdown[].amount` — in the example below, the
+  50.00 base charge plus 150.00 + 125.00 = 325.00. Each `breakdown` entry carries
+  the sequential 1-based `tier` index (brackets have no name in the API; the
+  bracket identity lives in the tariff configuration, not in this response),
+  the bracket's `lower_bound`/`upper_bound` and `rate`, the `consumption`
+  quantity billed in that bracket, and that bracket's `amount`.
 - `status` is the Reading Review Status. A first submission is `pending` and enters
   the existing supervisor workflow; `held`, `approved`, and `rejected` are later
   server decisions.
@@ -623,21 +629,19 @@ of a possibly accepted observation must reuse the exact original payload and
   "estimated_amount": "325.00",
   "breakdown": [
     {
-      "tier_order": 1,
-      "tier_name": "Tier 1",
+      "tier": 1,
       "lower_bound": "0.000",
       "upper_bound": "10.000",
-      "applicable_volume": "10.000",
       "rate": "15.00",
+      "consumption": "10.000",
       "amount": "150.00"
     },
     {
-      "tier_order": 2,
-      "tier_name": "Tier 2",
+      "tier": 2,
       "lower_bound": "10.000",
       "upper_bound": null,
-      "applicable_volume": "5.000",
       "rate": "25.00",
+      "consumption": "5.000",
       "amount": "125.00"
     }
   ],
