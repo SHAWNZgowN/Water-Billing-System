@@ -27,8 +27,11 @@ from apps.billing.services import ReadingImportService
 from apps.billing.tests.factories import (
     MeterFactory,
     SupervisorUserFactory,
+    TariffBracketFactory,
+    TariffFactory,
     WaterAccountFactory,
 )
+from apps.billing.views.plumber import SUBMISSION_RESPONSE_BODY
 
 MOBILE_PATHS = {
     "/api/v1/token/",
@@ -121,6 +124,55 @@ def test_submission_response_examples_match_the_response_schema():
         assert examples
         for example in examples.values():
             assert set(example["value"]) == response_fields
+
+
+@pytest.mark.django_db
+def test_published_breakdown_example_keys_match_calculate_charges_output():
+    """Nested breakdown keys in every published submission example must be the
+    keys Tariff.calculate_charges() actually returns, not invented names.
+
+    The breakdown element schema is a free-form DictField, so the top-level
+    example/schema comparison cannot catch drift inside breakdown entries."""
+    tariff = TariffFactory()
+    TariffBracketFactory(
+        tariff=tariff,
+        tier_order=1,
+        lower_bound=Decimal("0.000"),
+        upper_bound=Decimal("10.000"),
+        rate=Decimal("15.00"),
+    )
+    TariffBracketFactory(
+        tariff=tariff,
+        tier_order=2,
+        lower_bound=Decimal("10.000"),
+        upper_bound=None,
+        rate=Decimal("25.00"),
+    )
+    actual_keys = {
+        frozenset(entry)
+        for entry in tariff.calculate_charges(Decimal("15.000"))["breakdown"]
+    }
+
+    published_breakdowns = [SUBMISSION_RESPONSE_BODY["breakdown"]]
+    schema = yaml.safe_load(
+        (Path(settings.BASE_DIR) / "docs" / "openapi.yaml").read_text(encoding="utf-8")
+    )
+    submission = schema["paths"]["/api/v1/plumber/submission/"]["post"]
+    for status_code in ("201", "200"):
+        for example in _response_examples(submission, status_code).values():
+            published_breakdowns.append(example["value"]["breakdown"])
+    published_breakdowns.append(
+        _json_block_after(
+            "### 1. Success - First Submission (`HTTP 201 Created`)", _guide_text()
+        )["breakdown"]
+    )
+
+    for breakdown in published_breakdowns:
+        for entry in breakdown:
+            assert frozenset(entry) in actual_keys, (
+                f"Published breakdown entry uses keys {sorted(entry)}; the backend "
+                f"only returns {sorted(next(iter(actual_keys)))}"
+            )
 
 
 def test_guide_examples_match_the_generated_schema():
