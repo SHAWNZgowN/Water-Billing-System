@@ -91,7 +91,7 @@ TOKEN_REQUEST_EXAMPLE = OpenApiExample(
     "Login credentials",
     value={
         "username": "reader.maria",
-        "password": "correct horse battery staple",
+        "password": "correct horse battery staple",  # nosec B105
     },
     request_only=True,
     media_type="application/json",

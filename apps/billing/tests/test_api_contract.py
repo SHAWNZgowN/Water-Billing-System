@@ -149,8 +149,7 @@ def test_published_breakdown_example_keys_match_calculate_charges_output():
         rate=Decimal("25.00"),
     )
     actual_keys = {
-        frozenset(entry)
-        for entry in tariff.calculate_charges(Decimal("15.000"))["breakdown"]
+        frozenset(entry) for entry in tariff.calculate_charges(Decimal("15.000"))["breakdown"]
     }
 
     published_breakdowns = [SUBMISSION_RESPONSE_BODY["breakdown"]]
@@ -162,9 +161,9 @@ def test_published_breakdown_example_keys_match_calculate_charges_output():
         for example in _response_examples(submission, status_code).values():
             published_breakdowns.append(example["value"]["breakdown"])
     published_breakdowns.append(
-        _json_block_after(
-            "### 1. Success - First Submission (`HTTP 201 Created`)", _guide_text()
-        )["breakdown"]
+        _json_block_after("### 1. Success - First Submission (`HTTP 201 Created`)", _guide_text())[
+            "breakdown"
+        ]
     )
 
     for breakdown in published_breakdowns:

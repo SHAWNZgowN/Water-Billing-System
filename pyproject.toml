@@ -1,7 +1,7 @@
 [tool.ruff]
 line-length = 99
 target-version = "py313"
-exclude = ["*/migrations/*"]
+exclude = ["*/migrations/*", ".pytest-*"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
