@@ -310,6 +310,6 @@ bandit -r apps config -x tests,*/tests/*
 
 ### 8. Dependency Vulnerability Audit (pip-audit)
 ```bash
-pip-audit -r requirements.txt
+pip-audit
 ```
-*Expected: No known vulnerabilities found.*
+*Expected: No known vulnerabilities found. Audits the packages installed in the active environment (the project venv); `pip-audit -r requirements.txt` cannot parse range-style requirements.*
