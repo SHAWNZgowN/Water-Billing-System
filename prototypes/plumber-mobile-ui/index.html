@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#102a43" />
+    <title>Cortes WaterWorks · Plumber mobile prototype</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="variants/variant-civic.css" />
+    <link rel="stylesheet" href="variants/variant-utility.css" />
+    <link rel="stylesheet" href="variants/variant-briefing.css" />
+    <link rel="stylesheet" href="variants/variant-civic-utility.css" />
+  </head>
+  <body>
+    <main id="prototype-app" aria-live="polite"></main>
+
+    <nav class="variant-switcher" aria-label="Prototype variants">
+      <div class="switcher-label">
+        <span class="eyebrow">UI prototype</span>
+        <strong id="variant-name">Loading variant</strong>
+      </div>
+      <div class="variant-options" role="tablist" aria-label="Choose a visual direction">
+        <button data-variant="civic-utility" role="tab">Civic+</button>
+        <button data-variant="civic" role="tab">Civic</button>
+        <button data-variant="utility" role="tab">Utility</button>
+        <button data-variant="briefing" role="tab">Briefing</button>
+      </div>
+      <button class="inspector-toggle" id="inspector-toggle" type="button" aria-expanded="false">
+        State
+      </button>
+    </nav>
+
+    <aside class="state-inspector" id="state-inspector" hidden>
+      <div class="inspector-heading">
+        <span class="eyebrow">Live prototype state</span>
+        <button id="inspector-close" type="button" aria-label="Close state inspector">×</button>
+      </div>
+      <pre id="state-output"></pre>
+    </aside>
+
+    <div class="toast-region" id="toast-region" role="status" aria-live="polite"></div>
+
+    <script src="variants/variant-civic.js"></script>
+    <script src="variants/variant-utility.js"></script>
+    <script src="variants/variant-briefing.js"></script>
+    <script src="variants/variant-civic-utility.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
