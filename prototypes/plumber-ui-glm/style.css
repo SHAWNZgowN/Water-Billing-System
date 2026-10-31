@@ -1,0 +1,506 @@
+/* Water Billing System — Meter Reader mobile prototype (issue #66, ticket #68)
+   Zero toolchain; classic CSS; opens from file://.
+   File order: (1) token layer, (2) component anatomy (React Native Reusables
+   mirror), (3) shell, (4) per-screen sections in the fixed screen order. */
+
+/* ============================================================
+   tokens — brand palette verbatim from prototypes/assets/color-palette.md
+   (do not hardcode hex elsewhere; dark mode follows the doc's exact pattern)
+   ============================================================ */
+:root {
+  /* core brand tokens — light mode values (color-palette.md "Core colors") */
+  --wb-ocean: #1565C0;
+  --wb-aqua:  #56D4EE;
+  --wb-teal:  #1FA9C9;
+  --wb-deep:  #0B3D91;
+  --wb-navy:  #072A63;
+
+  /* derived wave shades — color-mix() formulas are the source of truth,
+     so they follow light/dark automatically (color-palette.md) */
+  --wb-wave-1: color-mix(in srgb, var(--wb-teal) 40%, var(--wb-aqua));
+  --wb-wave-2: color-mix(in srgb, var(--wb-teal) 80%, var(--wb-aqua));
+  --wb-wave-3: color-mix(in srgb, var(--wb-ocean) 20%, var(--wb-teal));
+  --wb-wave-4: color-mix(in srgb, var(--wb-ocean) 60%, var(--wb-teal));
+  --wb-wave-5: color-mix(in srgb, var(--wb-deep) 40%, var(--wb-ocean));
+  --wb-wave-6: color-mix(in srgb, var(--wb-deep) 80%, var(--wb-ocean));
+  --wb-wave-7: color-mix(in srgb, var(--wb-navy) 20%, var(--wb-deep));
+  --wb-wave-8: color-mix(in srgb, var(--wb-navy) 60%, var(--wb-deep));
+
+  /* ============================================================
+     UI-variable mapping (spec token table; light mode)
+     ============================================================ */
+  --primary: var(--wb-ocean);              /* primary = Ocean */
+  --primary-foreground: #ffffff;           /* on Ocean/Deep/Aqua surfaces use white */
+  --secondary: var(--wb-teal);             /* secondary = Teal (buttons, chips) */
+  --secondary-foreground: #ffffff;
+  --ring: var(--wb-aqua);                  /* focus rings = Aqua */
+  --accent: color-mix(in srgb, var(--wb-aqua) 24%, white);          /* Aqua at low alpha */
+  --accent-foreground: var(--wb-deep);
+  --accent-aqua: var(--wb-aqua);           /* key figures (deliveries, current reading) */
+  --foreground: var(--wb-navy);            /* text on light surfaces = Navy */
+
+  /* neutral surface scale — low-alpha Navy tints (light: white bg, muted ≈5%, border ≈12%) */
+  --background: #ffffff;
+  --surface: #ffffff;                      /* cards sit on white with a border */
+  --muted: color-mix(in srgb, var(--wb-navy) 5%, white);
+  --muted-foreground: color-mix(in srgb, var(--wb-navy) 72%, white); /* AA on white */
+  --border: color-mix(in srgb, var(--wb-navy) 12%, white);
+  --card: #ffffff;
+
+  /* ============================================================
+     semantic state colors — defined ONCE, separate from brand tokens
+     (palette doc rule: status colors are not part of the logo palette;
+     keep distinct from Teal/Aqua; light values must clear WCAG AA on white)
+     ============================================================ */
+  --state-success: #166534;                /* approved / submitted / billable (green = done/right) */
+  --state-warning: #854d0e;                /* pending / queued / needs attention / offline (amber = waiting on someone) */
+  --state-destructive: #B91C1C;            /* rejected / conflict (red = broken, requires action) */
+  --state-held: #6D28D9;                   /* held — parked by a Supervisor (violet) */
+  --state-info: var(--wb-ocean);           /* uploading / in motion = brand blue */
+
+  /* soft badge surfaces: same hue at low alpha over the surface */
+  --state-success-bg: color-mix(in srgb, var(--state-success) 12%, white);
+  --state-warning-bg: color-mix(in srgb, var(--state-warning) 14%, white);
+  --state-destructive-bg: color-mix(in srgb, var(--state-destructive) 10%, white);
+  --state-held-bg: color-mix(in srgb, var(--state-held) 10%, white);
+  --state-info-bg: color-mix(in srgb, var(--state-info) 10%, white);
+}
+
+/* dark surfaces: stepped from Navy (navy→black blends for surfaces,
+   navy→white for text/border). Values follow color-palette.md exactly. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --wb-ocean: #2E7FE0;
+    --wb-aqua:  #8CE8F9;
+    --wb-teal:  #35C2DE;
+    --wb-deep:  #1A5DB8;
+    --wb-navy:  #0C2D66;
+
+    --accent: color-mix(in srgb, var(--wb-aqua) 16%, black);
+    --accent-foreground: var(--wb-aqua);
+    --accent-aqua: var(--wb-aqua);
+    --primary: var(--wb-ocean);
+    --primary-foreground: #ffffff;
+    --secondary: var(--wb-teal);
+    --secondary-foreground: #ffffff;
+    --ring: var(--wb-aqua);
+    --foreground: color-mix(in srgb, white 88%, var(--wb-navy)); /* "lighter dark value" */
+    --background: color-mix(in srgb, var(--wb-navy) 28%, black);
+    --surface: color-mix(in srgb, var(--wb-navy) 45%, black);
+    --muted: color-mix(in srgb, var(--wb-navy) 60%, black);
+    --muted-foreground: color-mix(in srgb, white 58%, var(--wb-navy));
+    --border: color-mix(in srgb, var(--wb-navy) 82%, white);
+    --card: color-mix(in srgb, var(--wb-navy) 45%, black);
+
+    --state-success: #4ADE80;
+    --state-warning: #FBBF24;
+    --state-destructive: #F87171;
+    --state-held: #C4B5FD;
+    --state-info: var(--wb-ocean);
+
+    --state-success-bg: color-mix(in srgb, var(--state-success) 18%, black);
+    --state-warning-bg: color-mix(in srgb, var(--state-warning) 18%, black);
+    --state-destructive-bg: color-mix(in srgb, var(--state-destructive) 16%, black);
+    --state-held-bg: color-mix(in srgb, var(--state-held) 16%, black);
+    --state-info-bg: color-mix(in srgb, var(--state-info) 16%, black);
+  }
+}
+
+/* dark mode: manual review-only toggle (color-palette.md data-theme pattern) */
+:root[data-theme="dark"] {
+  --wb-ocean: #2E7FE0;
+  --wb-aqua:  #8CE8F9;
+  --wb-teal:  #35C2DE;
+  --wb-deep:  #1A5DB8;
+  --wb-navy:  #0C2D66;
+
+  --accent: color-mix(in srgb, var(--wb-aqua) 16%, black);
+  --accent-foreground: var(--wb-aqua);
+  --accent-aqua: var(--wb-aqua);
+  --primary: var(--wb-ocean);
+  --primary-foreground: #ffffff;
+  --secondary: var(--wb-teal);
+  --secondary-foreground: #ffffff;
+  --ring: var(--wb-aqua);
+  --foreground: color-mix(in srgb, white 88%, var(--wb-navy));
+  --background: color-mix(in srgb, var(--wb-navy) 28%, black);
+  --surface: color-mix(in srgb, var(--wb-navy) 45%, black);
+  --muted: color-mix(in srgb, var(--wb-navy) 60%, black);
+  --muted-foreground: color-mix(in srgb, white 58%, var(--wb-navy));
+  --border: color-mix(in srgb, var(--wb-navy) 82%, white);
+  --card: color-mix(in srgb, var(--wb-navy) 45%, black);
+
+  --state-success: #4ADE80;
+  --state-warning: #FBBF24;
+  --state-destructive: #F87171;
+  --state-held: #C4B5FD;
+  --state-info: var(--wb-ocean);
+
+  --state-success-bg: color-mix(in srgb, var(--state-success) 18%, black);
+  --state-warning-bg: color-mix(in srgb, var(--state-warning) 18%, black);
+  --state-destructive-bg: color-mix(in srgb, var(--state-destructive) 16%, black);
+  --state-held-bg: color-mix(in srgb, var(--state-held) 16%, black);
+  --state-info-bg: color-mix(in srgb, var(--state-info) 16%, black);
+}
+
+/* ============================================================
+   base
+   ============================================================ */
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p { margin: 0; }
+a { color: var(--primary); }
+[hidden] { display: none !important; }
+
+/* ============================================================
+   component anatomy — mirrors React Native Reusables one-to-one
+   (card, button, input, badge, chip, sheet) so the native port is
+   a translation rather than a redesign
+   ============================================================ */
+/* Card */
+.rn-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.rn-card--muted { background: var(--muted); color: var(--muted-foreground); }
+
+/* Button (variants: primary/secondary/outline/ghost/destructive) */
+.rn-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;                      /* touch target */
+  padding: 10px 18px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  color: var(--foreground);
+}
+.rn-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.rn-button--primary { background: var(--primary); color: var(--primary-foreground); }
+.rn-button--secondary { background: var(--secondary); color: var(--secondary-foreground); }
+.rn-button--outline { border-color: var(--border); background: transparent; color: var(--foreground); }
+.rn-button--ghost { color: var(--primary); }
+.rn-button--destructive { background: var(--state-destructive); color: #ffffff; }
+.rn-button--block { display: flex; width: 100%; }
+.rn-button:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 45%, transparent); }
+
+/* Input */
+.rn-field { display: block; }
+.rn-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--foreground); }
+.rn-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.rn-input:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent); }
+.rn-input--error { border-color: var(--state-destructive); }
+.rn-error-text { color: var(--state-destructive); font-size: 13px; }
+.rn-hint { color: var(--muted-foreground); font-size: 12.5px; }
+
+/* Badge (state-colored; semantic classes only — screens map state→class) */
+.rn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.rn-badge--outline { color: var(--muted-foreground); border-color: var(--border); background: transparent; } /* not_started = nothing yet */
+.rn-badge--warning { color: var(--state-warning); background: var(--state-warning-bg); border-color: color-mix(in srgb, var(--state-warning) 25%, transparent); }
+.rn-badge--success { color: var(--state-success); background: var(--state-success-bg); border-color: color-mix(in srgb, var(--state-success) 25%, transparent); }
+.rn-badge--destructive { color: var(--state-destructive); background: var(--state-destructive-bg); border-color: color-mix(in srgb, var(--state-destructive) 25%, transparent); }
+.rn-badge--held { color: var(--state-held); background: var(--state-held-bg); border-color: color-mix(in srgb, var(--state-held) 25%, transparent); }
+.rn-badge--info { color: var(--state-info); background: var(--state-info-bg); border-color: color-mix(in srgb, var(--state-info) 25%, transparent); }
+
+/* Chip (filter row; pressed = primary) */
+.rn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rn-chip.is-selected { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+/* Sheet (bottom overlay; the post-submit result sheet and image strip use this) */
+.rn-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 20px 20px 0 0;
+  padding: 12px 18px calc(18px + 72px);
+  box-shadow: 0 -14px 34px rgba(7, 42, 99, 0.25);
+}
+.rn-sheet__handle { width: 36px; height: 4px; border-radius: 999px; background: var(--border); margin: 0 auto 12px; }
+
+/* Empty state (reusable: no assignments, no history, empty queue) */
+.rn-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 30px 18px;
+}
+.rn-empty__glyph {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  margin-bottom: 2px;
+}
+.rn-empty__glyph svg { width: 22px; height: 22px; }
+.rn-empty__title { font-size: 15px; font-weight: 600; color: var(--foreground); }
+.rn-empty__body { font-size: 13px; color: var(--muted-foreground); max-width: 34ch; }
+
+/* Progress (assignment cards use completed/total) */
+.rn-progress { height: 6px; border-radius: 999px; background: var(--muted); overflow: hidden; }
+.rn-progress__bar { height: 100%; border-radius: 999px; background: var(--primary); }
+
+/* ============================================================
+   shell — toolbar, phone frame, app, banner, tab bar
+   ============================================================ */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.toolbar-brand { font-size: 12.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--muted-foreground); text-transform: uppercase; }
+.toolbar-field { display: inline-flex; align-items: center; gap: 7px; }
+.toolbar-label { font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
+.toolbar-value { font-size: 12.5px; font-weight: 600; color: var(--foreground); }
+.toolbar-select {
+  font: inherit; font-size: 13px;
+  padding: 6px 9px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--background); color: var(--foreground);
+}
+.toolbar-button {
+  font: inherit; font-size: 13px; font-weight: 600;
+  padding: 6px 11px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--background); color: var(--foreground);
+  cursor: pointer;
+}
+.toolbar-switch-pill {
+  position: relative;
+  width: 38px; height: 21px; border-radius: 999px;
+  background: var(--border);
+  transition: background 0.15s ease;
+}
+.toolbar-switch-pill::after {
+  content: "";
+  position: absolute; top: 2px; left: 2px;
+  width: 17px; height: 17px; border-radius: 999px;
+  background: var(--surface); box-shadow: 0 1px 3px rgba(7, 42, 99, 0.35);
+  transition: transform 0.15s ease;
+}
+.toolbar-toggle-input { position: absolute; opacity: 0; width: 0; height: 0; }
+.toolbar-toggle-input:checked + .toolbar-switch-pill { background: var(--primary); }
+.toolbar-toggle-input:checked + .toolbar-switch-pill::after { transform: translateX(17px); background: var(--primary-foreground); }
+.toolbar-toggle-input:focus-visible + .toolbar-switch-pill { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 45%, transparent); }
+
+/* Phone frame: 390×844 desktop review presentation; small windows degrade */
+.phone-frame {
+  display: flex;
+  flex-direction: column;
+  width: 390px;
+  height: min(844px, calc(100vh - 60px));
+  min-height: 520px;
+  margin: 14px auto 24px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 32px;
+  box-shadow: 0 24px 60px rgba(7, 42, 99, 0.18);
+  overflow: hidden;
+}
+.app { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+.screens { position: relative; flex: 1; min-height: 0; }
+.screen {
+  display: none;
+  position: absolute; inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.screen.is-active { display: block; }
+.screen-stage { min-height: 100%; display: flex; flex-direction: column; }
+.screen-header { padding: 18px 18px 10px; }
+.screen-title { font-size: 20px; font-weight: 700; }
+.screen-subtitle { font-size: 13px; color: var(--muted-foreground); margin-top: 3px; }
+
+/* Offline banner + cached-data stamp */
+.offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--state-warning) 30%, transparent);
+  background: var(--state-warning-bg);
+}
+.offline-banner-dot { flex: none; width: 9px; height: 9px; border-radius: 999px; background: var(--state-warning); }
+.offline-banner-text { font-size: 12.5px; color: var(--foreground); }
+.cached-stamp { font-weight: 600; }
+
+/* Tab bar (Work / History / Sync; labels always visible; active tint = Ocean) */
+.tabbar {
+  flex: none;
+  display: flex;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+}
+.tabbar-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 0 2px;
+  text-decoration: none;
+  color: var(--muted-foreground);
+  border-radius: 12px;
+}
+.tabbar-tab.is-active { color: var(--primary); }           /* Ocean active tint */
+.tabbar-glyph-wrap { position: relative; display: inline-flex; }
+.tabbar-glyph { width: 23px; height: 23px; }
+.tabbar-label { font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
+.tabbar-badge {
+  position: absolute;
+  top: -7px; right: -13px;
+  min-width: 17px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--primary);                             /* unsynced count on brand blue */
+  color: var(--primary-foreground);
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+.tabbar-badge.is-conflict { background: var(--state-destructive); color: #ffffff; }
+
+/* ============================================================
+   screen: login — brand-gradient hero (the ONLY gradient/logo surface)
+   ============================================================ */
+.login-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 40px 24px 76px;
+  background: linear-gradient(165deg, var(--wb-ocean) 0%, var(--wb-deep) 100%); /* single brand gradient (Ocean → Deep) */
+  color: #ffffff;
+  text-align: center;
+}
+.login-logo { width: 128px; height: auto; }
+.login-wordmark strong { display: block; font-size: 19px; font-weight: 700; letter-spacing: 0.02em; }
+.login-wordmark span { display: block; margin-top: 4px; font-size: 11.5px; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.85; }
+
+.login-sheet {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: -52px 16px 0;
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 20px 18px 16px;
+  box-shadow: 0 18px 40px rgba(7, 42, 99, 0.18);
+}
+.login-title { font-size: 18px; font-weight: 700; }
+.login-office-note { font-size: 13px; color: var(--muted-foreground); }
+.login-offline-hint { font-size: 12.5px; color: var(--state-warning); }
+.login-version { margin-top: auto; padding-top: 12px; font-size: 11px; color: var(--muted-foreground); text-align: center; }
+
+/* ============================================================
+   screen: work (placeholder)
+   ============================================================ */
+.screen-note { padding: 0 18px; font-size: 12.5px; color: var(--muted-foreground); }
+.stacked { padding: 6px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+
+/* ============================================================
+   screen: assignment (placeholder)
+   ============================================================ */
+
+/* ============================================================
+   screen: stop (placeholder)
+   ============================================================ */
+
+/* ============================================================
+   screen: capture (placeholder)
+   ============================================================ */
+
+/* ============================================================
+   screen: history (placeholder)
+   ============================================================ */
+
+/* ============================================================
+   screen: reading (placeholder)
+   ============================================================ */
+
+/* ============================================================
+   screen: image (placeholder)
+   ============================================================ */
+
+/* ============================================================
+   screen: sync (placeholder)
+   ============================================================ */
+
+/* Small windows: frame fills the viewport edge-to-edge */
+@media (max-width: 430px) {
+  .phone-frame {
+    width: 100%;
+    height: calc(100vh - 52px);
+    min-height: 420px;
+    margin: 0;
+    border-radius: 0;
+    border: none;
+  }
+}
