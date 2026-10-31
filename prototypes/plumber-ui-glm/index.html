@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Water Billing System — Meter Reader mobile prototype</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- region: shell toolbar (review-only controls; never carried into the real app) -->
+  <header class="toolbar" id="toolbar">
+    <span class="toolbar-brand">Meter Reader prototype</span>
+    <label class="toolbar-field">
+      <span class="toolbar-label">Screen</span>
+      <select class="toolbar-select" id="jump-select">
+        <option value="#/login">Login</option>
+        <option value="#/work">Work — assignments</option>
+        <option value="#/assignment/42">Assignment detail</option>
+        <option value="#/stop/103">Stop detail</option>
+        <option value="#/capture">Capture</option>
+        <option value="#/history">History</option>
+        <option value="#/reading/558">Reading detail</option>
+        <option value="#/image/555">Image viewer</option>
+        <option value="#/sync">Sync queue</option>
+      </select>
+    </label>
+    <label class="toolbar-field toolbar-switch" title="Review-only simulation: debugging-level view of the offline capture and sync behavior">
+      <span class="toolbar-label">Connection</span>
+      <input type="checkbox" id="sim-connection" class="toolbar-toggle-input" checked>
+      <span class="toolbar-switch-pill" aria-hidden="true"></span>
+      <span class="toolbar-value" id="sim-connection-label">Online</span>
+    </label>
+    <button type="button" class="toolbar-field toolbar-button" id="theme-toggle" title="Review-only toggle; the real app follows the system preference only. Default here is the system setting.">Theme: Auto (system)</button>
+  </header>
+
+  <!-- region: shell phone frame + app root -->
+  <div class="phone-frame">
+    <div class="app" id="app">
+
+      <!-- region: shell offline banner (+ cached-data stamp scaffolding) -->
+      <div class="offline-banner" id="offline-banner" hidden>
+        <span class="offline-banner-dot" aria-hidden="true"></span>
+        <p class="offline-banner-text">
+          <strong>Offline.</strong> Showing cached data from
+          <span class="cached-stamp" id="cached-stamp">—</span>.
+          Readings you save go to the sync queue.
+        </p>
+      </div>
+
+      <!-- region: screens -->
+      <main class="screens" id="screens">
+
+        <!-- region: screen login -->
+        <section class="screen" id="screen-login" data-screen="login">
+          <div class="screen-stage" id="stage-login"></div>
+        </section>
+
+        <!-- region: screen work (placeholder: filled by the work ticket) -->
+        <section class="screen" id="screen-work" data-screen="work">
+          <div class="screen-stage" id="stage-work"></div>
+        </section>
+
+        <!-- region: screen assignment (placeholder: filled by the work ticket) -->
+        <section class="screen" id="screen-assignment" data-screen="assignment">
+          <div class="screen-stage" id="stage-assignment"></div>
+        </section>
+
+        <!-- region: screen stop (placeholder: filled by the stop ticket) -->
+        <section class="screen" id="screen-stop" data-screen="stop">
+          <div class="screen-stage" id="stage-stop"></div>
+        </section>
+
+        <!-- region: screen capture (placeholder: filled by the stop/result tickets) -->
+        <section class="screen" id="screen-capture" data-screen="capture">
+          <div class="screen-stage" id="stage-capture"></div>
+        </section>
+
+        <!-- region: screen history (placeholder: filled by the history ticket) -->
+        <section class="screen" id="screen-history" data-screen="history">
+          <div class="screen-stage" id="stage-history"></div>
+        </section>
+
+        <!-- region: screen reading (placeholder: filled by the history ticket) -->
+        <section class="screen" id="screen-reading" data-screen="reading">
+          <div class="screen-stage" id="stage-reading"></div>
+        </section>
+
+        <!-- region: screen image (placeholder: filled by the image ticket) -->
+        <section class="screen" id="screen-image" data-screen="image">
+          <div class="screen-stage" id="stage-image"></div>
+        </section>
+
+        <!-- region: screen sync (placeholder: filled by the sync ticket) -->
+        <section class="screen" id="screen-sync" data-screen="sync">
+          <div class="screen-stage" id="stage-sync"></div>
+        </section>
+
+      </main>
+
+      <!-- region: shell tab bar (Work / History / Sync; active tint = Ocean) -->
+      <nav class="tabbar" id="tabbar" aria-label="Main sections">
+        <a class="tabbar-tab" id="tab-work" data-tab="work" href="#/work">
+          <span class="tabbar-glyph-wrap">
+            <svg class="tabbar-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
+          </span>
+          <span class="tabbar-label">Work</span>
+        </a>
+        <a class="tabbar-tab" id="tab-history" data-tab="history" href="#/history">
+          <span class="tabbar-glyph-wrap">
+            <svg class="tabbar-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          </span>
+          <span class="tabbar-label">History</span>
+        </a>
+        <a class="tabbar-tab" id="tab-sync" data-tab="sync" href="#/sync">
+          <span class="tabbar-glyph-wrap">
+            <svg class="tabbar-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+            <span class="tabbar-badge" id="tab-sync-badge" hidden></span>
+          </span>
+          <span class="tabbar-label">Sync</span>
+        </a>
+      </nav>
+
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
