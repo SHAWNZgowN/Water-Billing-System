@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Cortes WaterWorks Meter Reader mobile experience prototype" />
+  <title>Cortes WaterWorks · Meter Reader prototype</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="stage">
+    <section class="review-toolbar" aria-label="Prototype review controls">
+      <div class="toolbar-heading">
+        <div class="toolbar-mark">CW</div>
+        <div>
+          <span class="eyebrow">Issue 67 · design artifact</span>
+          <h1>Meter Reader mobile prototype</h1>
+        </div>
+        <span class="prototype-badge">No backend</span>
+      </div>
+      <div class="toolbar-controls">
+        <label class="toolbar-control">Jump to
+          <select id="jump-select" aria-label="Jump to prototype surface">
+            <optgroup label="Destinations">
+              <option value="login">Login</option>
+              <option value="work">Worklist</option>
+              <option value="assignment">Assignment detail</option>
+              <option value="capture">Reading capture</option>
+              <option value="history">History list</option>
+              <option value="reading">Reading detail</option>
+              <option value="sync">Sync queue</option>
+            </optgroup>
+            <optgroup label="Overlays">
+              <option value="settings">Settings</option>
+              <option value="filters">History filters</option>
+              <option value="image">Image viewer</option>
+              <option value="queue-detail">Queue item detail</option>
+              <option value="result">Submission result</option>
+            </optgroup>
+          </select>
+        </label>
+        <label class="toolbar-control">Network
+          <button class="toolbar-switch is-on" id="network-toggle" type="button" aria-pressed="true"><span></span><strong>Online</strong></button>
+        </label>
+        <label class="toolbar-control">Theme
+          <select id="theme-select" aria-label="Theme">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <label class="toolbar-control">Submit result
+          <select id="outcome-select" aria-label="Demo submission result">
+            <option value="success">Success</option>
+            <option value="queued">Queued offline</option>
+            <option value="conflict">Conflict</option>
+            <option value="validation">Validation</option>
+          </select>
+        </label>
+      </div>
+      <p class="toolbar-note">Use the toolbar to inspect every destination and state. The phone frame is 390 × 844.</p>
+    </section>
+
+    <section class="device-wrap" aria-label="Phone preview">
+      <div class="device" id="device">
+        <div class="device-statusbar"><span>9:41</span><span class="status-icons"><span>▮▮▮</span><span>◉</span><span>▰</span></span></div>
+        <div id="offline-banner" class="offline-banner" hidden></div>
+        <div id="app" class="app-shell"></div>
+        <div id="modal-root"></div>
+      </div>
+    </section>
+    <p class="stage-caption">Cortes WaterWorks · Meter Reader · static review prototype · all data is fictional</p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
