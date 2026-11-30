@@ -4,6 +4,49 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 
 
+class TestDevelopmentSettings:
+    def test_development_allows_local_and_android_emulator_hosts(self, monkeypatch, client):
+        """Development settings allow localhost, 127.0.0.1, and 10.0.2.2 by default."""
+        import importlib
+
+        from django.test import override_settings
+
+        monkeypatch.delenv("ALLOWED_HOSTS", raising=False)
+        import config.settings.development as dev
+
+        importlib.reload(dev)
+        assert dev.ALLOWED_HOSTS == ["localhost", "127.0.0.1", "10.0.2.2"]
+
+        with override_settings(ALLOWED_HOSTS=dev.ALLOWED_HOSTS):
+            response = client.get("/api/v1/plumber/smoke/", HTTP_HOST="10.0.2.2:8000")
+            assert response.status_code != 400
+
+    def test_development_accepts_configurable_lan_hosts(self, monkeypatch, client):
+        """Development settings append comma-separated hosts from ALLOWED_HOSTS."""
+        import importlib
+
+        from django.test import override_settings
+
+        monkeypatch.setenv("ALLOWED_HOSTS", "192.168.1.50, 192.168.1.51")
+        import config.settings.development as dev
+
+        try:
+            importlib.reload(dev)
+            assert dev.ALLOWED_HOSTS == [
+                "localhost",
+                "127.0.0.1",
+                "10.0.2.2",
+                "192.168.1.50",
+                "192.168.1.51",
+            ]
+            with override_settings(ALLOWED_HOSTS=dev.ALLOWED_HOSTS):
+                response = client.get("/api/v1/plumber/smoke/", HTTP_HOST="192.168.1.50:8000")
+                assert response.status_code != 400
+        finally:
+            monkeypatch.delenv("ALLOWED_HOSTS", raising=False)
+            importlib.reload(dev)
+
+
 class TestProductionSettings:
     def test_production_requires_secret_key(self):
         """Production settings raise ImproperlyConfigured if DJANGO_SECRET_KEY is missing."""
