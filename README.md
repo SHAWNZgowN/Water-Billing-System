@@ -18,6 +18,7 @@ The versioned Plumber mobile API contract is published in [`docs/PLUMBER_API_CON
 - [Staff User Creation & Provisioning](#staff-user-creation--provisioning)
 - [Deterministic Demo Data Seeding](#deterministic-demo-data-seeding)
 - [Admin Login & Navigation](#admin-login--navigation)
+- [Mobile API Local Development Setup](#mobile-api-local-development-setup)
 - [Full Monthly Billing Workflow](#full-monthly-billing-workflow)
 - [Quality and Security Verification Gate](#quality-and-security-verification-gate)
 
@@ -89,7 +90,7 @@ The versioned Plumber mobile API contract is published in [`docs/PLUMBER_API_CON
    # .env
    DEBUG=True
    DJANGO_SECRET_KEY=local-dev-insecure-secret-key-change-in-production-12345
-   ALLOWED_HOSTS=localhost,127.0.0.1
+   ALLOWED_HOSTS=localhost,127.0.0.1,10.0.2.2
    ```
 
 ---
@@ -185,6 +186,33 @@ python manage.py seed_demo_data --seed 42
    - Supervisor: `supervisor` / `cortes2026demo!`
    - Billing Clerk: `billing_clerk` / `cortes2026demo!`
    - Cashier: `cashier` / `cortes2026demo!`
+
+---
+
+## Mobile API Local Development Setup
+
+`config/settings/development.py` allows `localhost`, `127.0.0.1`, and `10.0.2.2` (the Android emulator host alias) by default, and appends any comma-separated hosts from `ALLOWED_HOSTS`.
+
+1. **Start Django listening on all network interfaces** so emulators and LAN devices can connect:
+   - Android emulator only:
+     ```bash
+     python manage.py runserver 0.0.0.0:8000
+     ```
+   - Physical device on the same LAN (replace `192.168.1.50` with your machine's LAN IP):
+     ```powershell
+     $env:ALLOWED_HOSTS="192.168.1.50"
+     python manage.py runserver 0.0.0.0:8000
+     ```
+
+2. **Configure the frontend `.env`** in `Water-Billing-System-Frontend`:
+   - Android emulator:
+     ```env
+     EXPO_PUBLIC_API_URL=http://10.0.2.2:8000/api/v1
+     ```
+   - Physical device (use your development machine's LAN IP):
+     ```env
+     EXPO_PUBLIC_API_URL=http://192.168.1.50:8000/api/v1
+     ```
 
 ---
 
