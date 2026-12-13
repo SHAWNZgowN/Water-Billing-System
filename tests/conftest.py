@@ -66,3 +66,9 @@ def clear_cache_between_tests():
     cache.clear()
     yield
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def isolate_media_root(settings, tmp_path):
+    """Isolate MEDIA_ROOT per test so CSV/image uploads never leak into media/."""
+    settings.MEDIA_ROOT = tmp_path / "media"

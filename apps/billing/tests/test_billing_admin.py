@@ -67,24 +67,31 @@ class TestBillAdminPermissions:
         clerk = BillingClerkUserFactory()
         supervisor = SupervisorUserFactory()
 
-        req_admin = rf.get("/")
-        req_admin.user = admin_user
-        assert admin.has_view_permission(req_admin) is True
-        assert admin.has_add_permission(req_admin) is True
-        assert admin.has_change_permission(req_admin) is True
-        assert admin.has_delete_permission(req_admin) is False
+        assert "payment_status" in admin.readonly_fields
+        assert "due_date" in admin.readonly_fields
 
-        req_clerk = rf.get("/")
-        req_clerk.user = clerk
-        assert admin.has_view_permission(req_clerk) is True
-        assert admin.has_add_permission(req_clerk) is True
-        assert admin.has_change_permission(req_clerk) is True
-        assert admin.has_delete_permission(req_clerk) is False
+        for user in (admin_user, clerk, supervisor):
+            req = rf.get("/")
+            req.user = user
+            assert admin.has_view_permission(req) is True
+            assert admin.has_add_permission(req) is False
+            assert admin.has_change_permission(req) is False
+            assert admin.has_delete_permission(req) is False
 
-        req_supervisor = rf.get("/")
-        req_supervisor.user = supervisor
-        assert admin.has_view_permission(req_supervisor) is True
-        assert admin.has_add_permission(req_supervisor) is False
+    def test_bill_admin_blocks_direct_add_and_payment_status_edit(self, client):
+        bill = BillFactory(payment_status=Bill.PaymentStatus.UNPAID)
+        add_url = reverse("admin:billing_bill_add")
+        change_url = reverse("admin:billing_bill_change", args=[bill.pk])
+
+        for user in (BillingClerkUserFactory(), AdministratorUserFactory()):
+            client.force_login(user)
+            assert client.get(add_url).status_code == 403
+            assert (
+                client.post(change_url, {"payment_status": Bill.PaymentStatus.PAID}).status_code
+                == 403
+            )
+            bill.refresh_from_db()
+            assert bill.payment_status == Bill.PaymentStatus.UNPAID
 
     def test_statement_link_in_list_display(self):
         site = DummySite()

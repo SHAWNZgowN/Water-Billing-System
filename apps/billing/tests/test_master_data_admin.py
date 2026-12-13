@@ -9,10 +9,17 @@ from django.contrib.auth.models import Group, User
 
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
+    BillingClerkUserFactory,
     CustomerFactory,
     MeterFactory,
     WaterAccountFactory,
 )
+
+
+@pytest.fixture
+def office_viewer_user(db):
+    """Active non-admin office staff user who can view but not modify master data."""
+    return BillingClerkUserFactory(username="office_viewer")
 
 
 @pytest.fixture
@@ -31,11 +38,17 @@ def admin_group_user(db):
 
 @pytest.mark.django_db
 class TestAccountClassificationAdmin:
-    def test_list_accessible_by_staff(self, client, staff_user):
-        """All staff users can VIEW the changelist (view permission not restricted)."""
-        client.force_login(staff_user)
+    def test_list_accessible_by_office_staff(self, client, office_viewer_user):
+        """Active office-role staff can VIEW the changelist."""
+        client.force_login(office_viewer_user)
         response = client.get("/admin/billing/accountclassification/")
         assert response.status_code == 200
+
+    def test_groupless_staff_denied_view(self, client, staff_user):
+        """Group-less staff accounts are denied admin read views."""
+        client.force_login(staff_user)
+        response = client.get("/admin/billing/accountclassification/")
+        assert response.status_code == 403
 
     def test_list_accessible_by_admin_group(self, client, admin_group_user):
         """Administrator group member can list classifications."""
@@ -59,10 +72,10 @@ class TestAccountClassificationAdmin:
         response = client.get("/admin/billing/accountclassification/add/")
         assert response.status_code == 200
 
-    def test_staff_without_group_cannot_change(self, client, staff_user, db):
-        """Staff not in Administrator group see read-only view; POST is blocked (403)."""
+    def test_office_viewer_cannot_change(self, client, office_viewer_user, db):
+        """Non-admin office staff see read-only view; POST is blocked (403)."""
         ac = AccountClassificationFactory()
-        client.force_login(staff_user)
+        client.force_login(office_viewer_user)
         url = f"/admin/billing/accountclassification/{ac.pk}/change/"
         response = client.get(url)
         assert response.status_code == 200
@@ -76,9 +89,9 @@ class TestAccountClassificationAdmin:
         response = client.get(f"/admin/billing/accountclassification/{ac.pk}/delete/")
         assert response.status_code == 403
 
-    def test_active_filter(self, client, staff_user):
-        """Staff can apply list filters even if they cannot edit."""
-        client.force_login(staff_user)
+    def test_active_filter(self, client, office_viewer_user):
+        """Office staff can apply list filters even if they cannot edit."""
+        client.force_login(office_viewer_user)
         response = client.get("/admin/billing/accountclassification/?is_active__exact=1")
         assert response.status_code == 200
 
@@ -90,9 +103,9 @@ class TestAccountClassificationAdmin:
 
 @pytest.mark.django_db
 class TestCustomerAdmin:
-    def test_list_accessible_by_staff(self, client, staff_user):
-        """All staff users can VIEW the customer changelist."""
-        client.force_login(staff_user)
+    def test_list_accessible_by_office_staff(self, client, office_viewer_user):
+        """Active office-role staff can VIEW the customer changelist."""
+        client.force_login(office_viewer_user)
         response = client.get("/admin/billing/customer/")
         assert response.status_code == 200
 
@@ -113,10 +126,10 @@ class TestCustomerAdmin:
         response = client.get("/admin/billing/customer/add/")
         assert response.status_code == 403
 
-    def test_staff_without_group_cannot_change(self, client, staff_user, db):
-        """Staff not in Administrator group cannot change customer."""
+    def test_office_viewer_cannot_change(self, client, office_viewer_user, db):
+        """Non-admin office staff cannot change customer."""
         c = CustomerFactory()
-        client.force_login(staff_user)
+        client.force_login(office_viewer_user)
         url = f"/admin/billing/customer/{c.pk}/change/"
         response = client.get(url)
         assert response.status_code == 200
@@ -154,9 +167,9 @@ class TestCustomerAdmin:
 
 @pytest.mark.django_db
 class TestWaterAccountAdmin:
-    def test_list_accessible_by_staff(self, client, staff_user):
-        """All staff users can VIEW the water account changelist."""
-        client.force_login(staff_user)
+    def test_list_accessible_by_office_staff(self, client, office_viewer_user):
+        """Active office-role staff can VIEW the water account changelist."""
+        client.force_login(office_viewer_user)
         response = client.get("/admin/billing/wateraccount/")
         assert response.status_code == 200
 
@@ -177,10 +190,10 @@ class TestWaterAccountAdmin:
         response = client.get("/admin/billing/wateraccount/add/")
         assert response.status_code == 403
 
-    def test_staff_without_group_cannot_change(self, client, staff_user, db):
-        """Staff not in Administrator group cannot change water account."""
+    def test_office_viewer_cannot_change(self, client, office_viewer_user, db):
+        """Non-admin office staff cannot change water account."""
         wa = WaterAccountFactory()
-        client.force_login(staff_user)
+        client.force_login(office_viewer_user)
         url = f"/admin/billing/wateraccount/{wa.pk}/change/"
         response = client.get(url)
         assert response.status_code == 200
@@ -234,9 +247,9 @@ class TestWaterAccountAdmin:
 
 @pytest.mark.django_db
 class TestMeterAdmin:
-    def test_list_accessible_by_staff(self, client, staff_user):
-        """All staff users can VIEW the meter changelist."""
-        client.force_login(staff_user)
+    def test_list_accessible_by_office_staff(self, client, office_viewer_user):
+        """Active office-role staff can VIEW the meter changelist."""
+        client.force_login(office_viewer_user)
         response = client.get("/admin/billing/meter/")
         assert response.status_code == 200
 
@@ -257,10 +270,10 @@ class TestMeterAdmin:
         response = client.get("/admin/billing/meter/add/")
         assert response.status_code == 403
 
-    def test_staff_without_group_cannot_change(self, client, staff_user, db):
-        """Staff not in Administrator group cannot change meter."""
+    def test_office_viewer_cannot_change(self, client, office_viewer_user, db):
+        """Non-admin office staff cannot change meter."""
         m = MeterFactory()
-        client.force_login(staff_user)
+        client.force_login(office_viewer_user)
         url = f"/admin/billing/meter/{m.pk}/change/"
         response = client.get(url)
         assert response.status_code == 200

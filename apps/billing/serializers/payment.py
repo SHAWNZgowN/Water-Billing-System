@@ -50,19 +50,13 @@ class PaymentCreateSerializer(serializers.ModelSerializer):
             "payment_date",
             "remarks",
         ]
+        # Keep serializer transport-only: delegate OR uniqueness and balance checks
+        # exclusively to PaymentService.post_payment().
+        extra_kwargs = {
+            "receipt_number": {"validators": []},
+        }
 
     def validate_amount(self, value):
         if value <= Decimal("0.00"):
             raise serializers.ValidationError("Payment amount must be greater than zero.")
         return value
-
-    def validate(self, data):
-        bill = data.get("bill")
-        amount = data.get("amount")
-        if bill and amount:
-            if amount > bill.remaining_balance:
-                raise serializers.ValidationError(
-                    f"Payment amount ₱{amount} exceeds remaining bill balance of "
-                    f"₱{bill.remaining_balance}."
-                )
-        return data

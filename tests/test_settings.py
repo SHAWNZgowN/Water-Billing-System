@@ -128,7 +128,12 @@ class TestBaseSettings:
         assert len(settings.AUTH_PASSWORD_VALIDATORS) >= 4
 
     def test_argon2_configured_as_primary_hasher(self, settings):
-        assert settings.PASSWORD_HASHERS[0] == "django.contrib.auth.hashers.Argon2PasswordHasher"
+        import config.settings.base as base_settings
+
+        assert (
+            base_settings.PASSWORD_HASHERS[0] == "django.contrib.auth.hashers.Argon2PasswordHasher"
+        )
+        assert settings.PASSWORD_HASHERS[0] == "django.contrib.auth.hashers.MD5PasswordHasher"
 
     def test_fallback_password_hashers_configured(self, settings):
         assert "django.contrib.auth.hashers.PBKDF2PasswordHasher" in settings.PASSWORD_HASHERS

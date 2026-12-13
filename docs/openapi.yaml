@@ -46,7 +46,8 @@ paths:
   /api/v1/payments/:
     get:
       operationId: payments_list
-      description: REST API ViewSet for utility bill payments.
+      description: 'REST API ViewSet for utility bill payments (immutable: list, retrieve,
+        create only).'
       tags:
       - payments
       security:
@@ -62,7 +63,8 @@ paths:
           description: ''
     post:
       operationId: payments_create
-      description: REST API ViewSet for utility bill payments.
+      description: 'REST API ViewSet for utility bill payments (immutable: list, retrieve,
+        create only).'
       tags:
       - payments
       requestBody:
@@ -89,7 +91,8 @@ paths:
   /api/v1/payments/{id}/:
     get:
       operationId: payments_retrieve
-      description: REST API ViewSet for utility bill payments.
+      description: 'REST API ViewSet for utility bill payments (immutable: list, retrieve,
+        create only).'
       parameters:
       - in: path
         name: id
@@ -108,88 +111,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Payment'
           description: ''
-    put:
-      operationId: payments_update
-      description: REST API ViewSet for utility bill payments.
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: A unique integer value identifying this Payment.
-        required: true
-      tags:
-      - payments
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PaymentRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PaymentRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/PaymentRequest'
-        required: true
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Payment'
-          description: ''
-    patch:
-      operationId: payments_partial_update
-      description: REST API ViewSet for utility bill payments.
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: A unique integer value identifying this Payment.
-        required: true
-      tags:
-      - payments
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PatchedPaymentRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/PatchedPaymentRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/PatchedPaymentRequest'
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Payment'
-          description: ''
-    delete:
-      operationId: payments_destroy
-      description: REST API ViewSet for utility bill payments.
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: A unique integer value identifying this Payment.
-        required: true
-      tags:
-      - payments
-      security:
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
   /api/v1/plumber/readings/:
     get:
       operationId: plumber_readings_list
@@ -1464,29 +1385,6 @@ components:
         * `inaccessible` - inaccessible
         * `suspected_tampering` - suspected_tampering
         * `other` - other
-    PatchedPaymentRequest:
-      type: object
-      properties:
-        receipt_number:
-          type: string
-          minLength: 1
-          description: Official receipt or reference number.
-          maxLength: 50
-        bill:
-          type: integer
-          description: Bill against which this payment is applied.
-        amount:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
-          description: Payment amount in PHP.
-        payment_date:
-          type: string
-          format: date
-          description: Date the payment was received.
-        remarks:
-          type: string
-          description: Optional remarks or notes about the payment.
     Payment:
       type: object
       properties:
@@ -1590,33 +1488,6 @@ components:
           minLength: 1
           description: Official receipt or reference number.
           maxLength: 50
-        payment_date:
-          type: string
-          format: date
-          description: Date the payment was received.
-        remarks:
-          type: string
-          description: Optional remarks or notes about the payment.
-      required:
-      - amount
-      - bill
-      - receipt_number
-    PaymentRequest:
-      type: object
-      properties:
-        receipt_number:
-          type: string
-          minLength: 1
-          description: Official receipt or reference number.
-          maxLength: 50
-        bill:
-          type: integer
-          description: Bill against which this payment is applied.
-        amount:
-          type: string
-          format: decimal
-          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
-          description: Payment amount in PHP.
         payment_date:
           type: string
           format: date

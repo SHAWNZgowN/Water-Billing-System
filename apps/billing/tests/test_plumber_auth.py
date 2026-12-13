@@ -77,24 +77,34 @@ def cashier_user_with_group(db):
 @pytest.mark.django_db
 class TestPasswordHashers:
     def test_argon2_is_first_hasher(self):
-        """Argon2PasswordHasher must be the primary password hasher."""
-        assert settings.PASSWORD_HASHERS[0] == "django.contrib.auth.hashers.Argon2PasswordHasher"
+        """Argon2PasswordHasher must be the primary password hasher in base settings."""
+        import config.settings.base as base_settings
+
+        assert (
+            base_settings.PASSWORD_HASHERS[0] == "django.contrib.auth.hashers.Argon2PasswordHasher"
+        )
 
     def test_fallback_hashers_configured(self):
         """PBKDF2 and other fallback hashers must remain configured for existing users."""
         assert "django.contrib.auth.hashers.PBKDF2PasswordHasher" in settings.PASSWORD_HASHERS
         assert "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher" in settings.PASSWORD_HASHERS
 
-    def test_new_password_stored_with_argon2(self):
+    def test_new_password_stored_with_argon2(self, settings):
         """Newly created passwords must be hashed using the Argon2 algorithm identifier."""
+        import config.settings.base as base_settings
+
+        settings.PASSWORD_HASHERS = base_settings.PASSWORD_HASHERS
         user = User.objects.create_user(username="new_argon_user", password="secure_password_123")
         hasher = identify_hasher(user.password)
         assert hasher.algorithm == "argon2"
         assert user.password.startswith("argon2")
         assert user.check_password("secure_password_123")
 
-    def test_existing_pbkdf2_user_can_authenticate(self):
-        """Existing users stored with PBKDF2 hashes must still authenticate successfully."""
+    def test_existing_pbkdf2_user_can_authenticate(self, settings):
+        """Existing PBKDF2 users authenticate and automatically upgrade to Argon2."""
+        import config.settings.base as base_settings
+
+        settings.PASSWORD_HASHERS = base_settings.PASSWORD_HASHERS
         pbkdf2_hasher = PBKDF2PasswordHasher()
         encoded = pbkdf2_hasher.encode("legacy_secret_password", "testsalt1234")
         assert encoded.startswith("pbkdf2_sha256$")
@@ -109,6 +119,8 @@ class TestPasswordHashers:
             username="legacy_pbkdf2_user", password="legacy_secret_password"
         )
         assert authenticated == user
+        user.refresh_from_db()
+        assert user.password.startswith("argon2")
         assert user.check_password("legacy_secret_password")
 
 
