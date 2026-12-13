@@ -1,10 +1,14 @@
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
+from django.db import IntegrityError
 from django.urls import reverse
 from rest_framework.test import APIClient
+from rest_framework.validators import UniqueValidator
 
 from apps.billing.models import Bill, MeterReading
+from apps.billing.serializers import PaymentCreateSerializer
 from apps.billing.tests.factories import (
     BillFactory,
     BillingClerkUserFactory,
@@ -12,8 +16,10 @@ from apps.billing.tests.factories import (
     MeterFactory,
     MeterReadingFactory,
     PaymentFactory,
+    PlumberUserFactory,
     SupervisorUserFactory,
     TariffFactory,
+    UserFactory,
     WaterAccountFactory,
 )
 
@@ -98,8 +104,62 @@ class TestPaymentAPI:
 
         payment = PaymentFactory()
         url = reverse("payment-detail", args=[payment.pk])
-        response = client.delete(url)
-        assert response.status_code == 403
+        assert client.delete(url).status_code == 405
+        assert client.put(url, {"remarks": "tampered"}).status_code == 405
+        assert client.patch(url, {"remarks": "tampered"}).status_code == 405
+
+    def test_api_translates_duplicate_receipt_and_integrity_error(self):
+        cashier = CashierUserFactory()
+        client = APIClient()
+        client.force_authenticate(user=cashier)
+
+        bill = BillFactory(amount=Decimal("400.00"))
+        PaymentFactory(bill=bill, amount=Decimal("100.00"), receipt_number="OR-DUP-API")
+
+        url = reverse("payment-list")
+        payload = {
+            "bill": bill.pk,
+            "amount": "50.00",
+            "receipt_number": "OR-DUP-API",
+        }
+        dup_resp = client.post(url, payload)
+        assert dup_resp.status_code == 400
+        assert "receipt_number" in dup_resp.data
+
+        with patch(
+            "apps.billing.views.payments.PaymentService.post_payment",
+            side_effect=IntegrityError("UNIQUE constraint failed: payment.receipt_number"),
+        ):
+            conflict_resp = client.post(
+                url,
+                {"bill": bill.pk, "amount": "50.00", "receipt_number": "OR-RACE-API"},
+            )
+        assert conflict_resp.status_code == 409
+
+    def test_payment_create_serializer_is_transport_only(self):
+        bill = BillFactory(amount=Decimal("100.00"))
+        PaymentFactory(bill=bill, amount=Decimal("50.00"), receipt_number="OR-SER-EXIST")
+        serializer = PaymentCreateSerializer(
+            data={"bill": bill.pk, "amount": "999.00", "receipt_number": "OR-SER-EXIST"}
+        )
+        assert not any(
+            isinstance(v, UniqueValidator) for v in serializer.fields["receipt_number"].validators
+        )
+        assert serializer.is_valid(), serializer.errors
+
+    def test_account_unpaid_bills_api_requires_active_office_staff(self):
+        account = WaterAccountFactory(account_number="ACC-API-RBAC")
+        url = reverse("account-unpaid-bills", args=[account.account_number])
+
+        for unauthorized in (
+            PlumberUserFactory(),
+            PlumberUserFactory(is_staff=True),
+            UserFactory(is_staff=True),
+            CashierUserFactory(is_active=False),
+        ):
+            client = APIClient()
+            client.force_authenticate(user=unauthorized)
+            assert client.get(url).status_code == 403
 
     def test_account_unpaid_bills_api_endpoint(self):
         cashier = CashierUserFactory()

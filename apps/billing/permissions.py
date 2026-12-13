@@ -5,11 +5,17 @@ SUPERVISOR_GROUP_NAME = "Supervisor"
 BILLING_CLERK_GROUP_NAME = "Billing Clerk"
 CASHIER_GROUP_NAME = "Cashier"
 PLUMBER_GROUP_NAME = "Plumber"
+OFFICE_STAFF_GROUPS = (
+    ADMIN_GROUP_NAME,
+    SUPERVISOR_GROUP_NAME,
+    BILLING_CLERK_GROUP_NAME,
+    CASHIER_GROUP_NAME,
+)
 
 
 def _has_role(user, *group_names: str) -> bool:
-    """Check whether user is a superuser or belongs to any of the given groups."""
-    if not user or not user.is_authenticated:
+    """Check whether an active authenticated user is a superuser or in any given group."""
+    if not user or not user.is_authenticated or not user.is_active:
         return False
     if user.is_superuser:
         return True
@@ -18,9 +24,14 @@ def _has_role(user, *group_names: str) -> bool:
 
 def is_plumber(user) -> bool:
     """Check whether a user is an active authenticated member of the Plumber group."""
-    if not user or not user.is_authenticated:
+    if not user or not user.is_authenticated or not user.is_active:
         return False
     return user.groups.filter(name=PLUMBER_GROUP_NAME).exists()
+
+
+def is_office_staff(user) -> bool:
+    """Check whether a user is an active superuser or member of an office staff role."""
+    return _has_role(user, *OFFICE_STAFF_GROUPS)
 
 
 def is_plumber_or_admin(user) -> bool:
@@ -60,14 +71,9 @@ class RoleBasedAdminMixin:
     def _has_write_access(self, request):
         return _has_role(request.user, *self.allowed_groups)
 
-    _is_admin = _has_write_access
-    _is_supervisor_or_admin = _has_write_access
-    _is_billing_clerk_or_admin = _has_write_access
-    _is_cashier_or_admin = _has_write_access
-
     def has_view_permission(self, request, obj=None):
-        """Allow all staff to view/list/search — no model-level perm required."""
-        return request.user.is_staff
+        """Allow active office-role staff to view/list/search — no model-level perm required."""
+        return is_office_staff(request.user)
 
     def has_add_permission(self, request):
         return self._has_write_access(request)
@@ -127,6 +133,13 @@ class IsAdministrator(BasePermission):
 
     def has_permission(self, request, view):
         return is_admin(request.user)
+
+
+class IsOfficeStaff(BasePermission):
+    """DRF permission: allows access only to active superusers or office-role staff."""
+
+    def has_permission(self, request, view):
+        return is_office_staff(request.user)
 
 
 class IsSupervisorOrAdministrator(BasePermission):

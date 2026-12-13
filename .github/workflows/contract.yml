@@ -19,9 +19,18 @@ jobs:
         run: python manage.py spectacular --file docs/openapi.yaml --validate
       - name: Fail when the published contract drifts
         run: git diff --exit-code -- docs/openapi.yaml
-      - name: Run contract and compatibility tests
-        run: >
-          pytest
-          apps/billing/tests/test_api_contract.py
-          apps/billing/tests/test_reading_import_service.py
-          apps/billing/tests/test_reading_history.py
+      - name: Check migration integrity
+        run: python manage.py makemigrations --check --dry-run
+      - name: Run Django system checks
+        run: python manage.py check
+      - name: Run Django production deploy checks
+        env:
+          DJANGO_SECRET_KEY: "ci-deploy-check-key-not-used-in-production-0123456789abcdef"
+          ALLOWED_HOSTS: "example.com"
+        run: python manage.py check --deploy --fail-level WARNING --settings=config.settings.production
+      - name: Run full test suite with coverage floor
+        run: pytest --cov=apps --cov-report=term-missing --cov-fail-under=85
+      - name: Run Bandit static security analysis
+        run: bandit -r apps config -x apps/billing/tests -q
+      - name: Run dependency vulnerability audit
+        run: pip-audit

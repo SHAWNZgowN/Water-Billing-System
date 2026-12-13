@@ -20,9 +20,12 @@ from apps.billing.models import (
     WaterAccount,
 )
 from apps.billing.permissions import (
+    RoleBasedAdminMixin,
     is_admin,
     is_billing_clerk_or_admin,
     is_cashier_or_admin,
+    is_office_staff,
+    is_plumber,
     is_supervisor_or_admin,
 )
 
@@ -160,6 +163,36 @@ class TestRoleBoundaries:
         assert is_cashier_or_admin(self.supervisor) is False
         assert is_cashier_or_admin(self.clerk) is False
         assert is_cashier_or_admin(self.cashier) is True
+
+        assert is_office_staff(self.admin) is True
+        assert is_office_staff(self.supervisor) is True
+        assert is_office_staff(self.clerk) is True
+        assert is_office_staff(self.cashier) is True
+        assert is_office_staff(self.plumber) is False
+
+    def test_role_helpers_reject_inactive_users_and_no_deceptive_mixin_aliases(self):
+        for helper in (
+            is_admin,
+            is_supervisor_or_admin,
+            is_billing_clerk_or_admin,
+            is_cashier_or_admin,
+            is_office_staff,
+        ):
+            self.admin.is_active = False
+            assert helper(self.admin) is False
+            self.admin.is_active = True
+
+        self.plumber.is_active = False
+        assert is_plumber(self.plumber) is False
+        self.plumber.is_active = True
+
+        for alias in (
+            "_is_admin",
+            "_is_supervisor_or_admin",
+            "_is_billing_clerk_or_admin",
+            "_is_cashier_or_admin",
+        ):
+            assert not hasattr(RoleBasedAdminMixin, alias)
 
     # =========================================================================
     # 2. Administrator Role Boundaries

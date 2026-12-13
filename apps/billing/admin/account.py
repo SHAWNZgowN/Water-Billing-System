@@ -6,7 +6,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 
 from ..models import WaterAccount
-from ..permissions import AdminOnlyMixin
+from ..permissions import AdminOnlyMixin, is_office_staff
 from ..reports import ExportService
 from ..services import WaterAccountService
 
@@ -102,8 +102,8 @@ class WaterAccountAdmin(AdminOnlyMixin, admin.ModelAdmin):
 
     def account_history_view(self, request, object_id):
         """Unified staff customer inquiry and account history view."""
-        if not request.user.is_staff:
-            raise PermissionDenied("Only staff members can view account history.")
+        if not is_office_staff(request.user):
+            raise PermissionDenied("Only office staff members can view account history.")
 
         account = get_object_or_404(WaterAccount, pk=object_id)
         history_data = WaterAccountService.get_account_history_data(account)
@@ -122,8 +122,8 @@ class WaterAccountAdmin(AdminOnlyMixin, admin.ModelAdmin):
 
     def account_inquiry_view(self, request):
         """Staff search and inquiry landing page."""
-        if not request.user.is_staff:
-            raise PermissionDenied("Only staff members can access the inquiry workflow.")
+        if not is_office_staff(request.user):
+            raise PermissionDenied("Only office staff members can access the inquiry workflow.")
 
         query = request.GET.get("q", "").strip()
         accounts = []
@@ -147,8 +147,8 @@ class WaterAccountAdmin(AdminOnlyMixin, admin.ModelAdmin):
 
     def export_outstanding_csv_view(self, request):
         """Export all water accounts with outstanding bills/balances as CSV."""
-        if not request.user.is_staff:
-            raise PermissionDenied("Only staff members can export reports.")
+        if not is_office_staff(request.user):
+            raise PermissionDenied("Only office staff members can export reports.")
 
         classification = request.GET.get("classification")
         barangay = request.GET.get("barangay")
@@ -160,7 +160,7 @@ class WaterAccountAdmin(AdminOnlyMixin, admin.ModelAdmin):
     @admin.action(description="Export selected accounts with outstanding bills to CSV")
     def export_accounts_with_outstanding_bills(self, request, queryset):
         """Admin action to export selected accounts that have outstanding bills."""
-        if not request.user.is_staff:
+        if not is_office_staff(request.user):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
 

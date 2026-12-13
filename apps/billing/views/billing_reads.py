@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from ..models import Bill, WaterAccount
+from ..permissions import IsOfficeStaff, is_office_staff
 from ..serializers import BillSerializer
 from ..services import PaymentService
 
@@ -23,8 +24,8 @@ def smoke_test(request):
 @login_required
 def bill_statement_view(request, pk):
     """Protected HTML statement view intended for browser printing."""
-    if not request.user.is_staff:
-        raise PermissionDenied("Only staff members may view billing statements.")
+    if not is_office_staff(request.user):
+        raise PermissionDenied("Only office staff members may view billing statements.")
 
     bill = get_object_or_404(
         Bill.objects.select_related(
@@ -44,7 +45,7 @@ def bill_statement_view(request, pk):
 
 @extend_schema(responses={200: OpenApiTypes.OBJECT})
 @api_view(["GET"])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, IsOfficeStaff])
 def account_unpaid_bills_api(request, account_number):
     """API endpoint to query an account's unpaid bills and balance."""
     account = get_object_or_404(

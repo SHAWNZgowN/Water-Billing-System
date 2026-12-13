@@ -21,6 +21,7 @@ from apps.billing.tests.factories import (
     MeterFactory,
     MeterReadingFactory,
     PaymentFactory,
+    PlumberUserFactory,
     ReadingImportBatchFactory,
     ReadingImportRowFactory,
     SupervisorUserFactory,
@@ -230,8 +231,13 @@ class TestPrintableViewsAndSecurity:
         res_non_staff = client.get(url)
         assert res_non_staff.status_code == 403
 
-        # Staff user gets 200 OK
-        staff = UserFactory(is_staff=True)
+        # Group-less staff and staff-flagged Plumber get 403
+        for unauthorized in (UserFactory(is_staff=True), PlumberUserFactory(is_staff=True)):
+            client.force_login(unauthorized)
+            assert client.get(url).status_code == 403
+
+        # Active office staff gets 200 OK
+        staff = BillingClerkUserFactory()
         client.force_login(staff)
         res_staff = client.get(url)
         assert res_staff.status_code == 200
@@ -245,14 +251,17 @@ class TestPrintableViewsAndSecurity:
         res_anon = client.get(url)
         assert res_anon.status_code == 302
 
-        # Non-staff gets 403
-        non_staff = UserFactory(is_staff=False)
-        client.force_login(non_staff)
-        res_non_staff = client.get(url)
-        assert res_non_staff.status_code == 403
+        # Non-staff, group-less staff, and staff-flagged Plumber get 403
+        for unauthorized in (
+            UserFactory(is_staff=False),
+            UserFactory(is_staff=True),
+            PlumberUserFactory(is_staff=True),
+        ):
+            client.force_login(unauthorized)
+            assert client.get(url).status_code == 403
 
-        # Staff user gets 200 OK
-        staff = UserFactory(is_staff=True)
+        # Active office staff gets 200 OK
+        staff = CashierUserFactory()
         client.force_login(staff)
         res_staff = client.get(url)
         assert res_staff.status_code == 200
@@ -574,12 +583,22 @@ class TestCSVExports:
             assert res.status_code == 302
             assert "/admin/login/" in res.url
 
-        # Non-staff user gets redirected or 403
-        non_staff = UserFactory(is_staff=False)
-        client.force_login(non_staff)
-        for url in export_urls:
-            res = client.get(url)
-            assert res.status_code in (302, 403)
+        # Non-staff, group-less staff, and staff-flagged Plumber cannot export or inquire
+        acc = WaterAccountFactory()
+        protected_urls = [
+            *export_urls,
+            reverse("admin:billing_wateraccount_inquiry"),
+            reverse("admin:billing_wateraccount_history", args=[acc.pk]),
+        ]
+        for unauthorized in (
+            UserFactory(is_staff=False),
+            UserFactory(is_staff=True),
+            PlumberUserFactory(is_staff=True),
+        ):
+            client.force_login(unauthorized)
+            for url in protected_urls:
+                res = client.get(url)
+                assert res.status_code in (302, 403)
 
 
 @pytest.mark.django_db

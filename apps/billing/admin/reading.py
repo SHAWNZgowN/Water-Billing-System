@@ -10,7 +10,12 @@ from django.utils.html import format_html
 
 from ..forms import RejectReadingsForm
 from ..models import MeterReading
-from ..permissions import SupervisorOrAdminMixin, is_billing_clerk_or_admin
+from ..permissions import (
+    SupervisorOrAdminMixin,
+    is_billing_clerk_or_admin,
+    is_office_staff,
+    is_supervisor_or_admin,
+)
 from ..reports import ExportService
 from ..services import BillingService, ReadingReviewService
 
@@ -131,8 +136,8 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
 
     def export_abnormal_readings_view(self, request):
         """Export abnormal meter readings flagged for verification as CSV."""
-        if not request.user.is_staff:
-            raise PermissionDenied("Only staff members can export abnormal readings.")
+        if not is_office_staff(request.user):
+            raise PermissionDenied("Only office staff members can export abnormal readings.")
 
         billing_period = request.GET.get("billing_period")
         return ExportService.export_abnormal_readings_to_csv(billing_period=billing_period)
@@ -140,14 +145,14 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
     @admin.action(description="Export abnormal readings to CSV")
     def export_abnormal_readings_csv(self, request, queryset):
         """Admin action to export abnormal meter readings to CSV."""
-        if not request.user.is_staff:
+        if not is_office_staff(request.user):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
         return ExportService.export_abnormal_readings_to_csv(queryset=queryset)
 
     @admin.action(description="Approve selected normal pending readings")
     def approve_selected_readings(self, request, queryset):
-        if not self._is_supervisor_or_admin(request):
+        if not is_supervisor_or_admin(request.user):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
 
@@ -190,7 +195,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
 
     @admin.action(description="Hold selected readings for verification")
     def hold_selected_readings(self, request, queryset):
-        if not self._is_supervisor_or_admin(request):
+        if not is_supervisor_or_admin(request.user):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
 
@@ -224,7 +229,7 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
 
     @admin.action(description="Reject selected readings (requires reason)")
     def reject_selected_readings(self, request, queryset):
-        if not self._is_supervisor_or_admin(request):
+        if not is_supervisor_or_admin(request.user):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
 

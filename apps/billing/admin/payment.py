@@ -2,6 +2,7 @@ import logging
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import IntegrityError
 from django.http import HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
@@ -9,7 +10,7 @@ from django.utils.html import format_html
 
 from ..forms import PostPaymentForm
 from ..models import Bill, Payment, WaterAccount
-from ..permissions import CashierOrAdminMixin
+from ..permissions import CashierOrAdminMixin, is_cashier_or_admin, is_office_staff
 from ..reports import ExportService
 from ..services import PaymentService
 
@@ -107,8 +108,8 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
 
     def export_payments_csv_view(self, request):
         """Export payments filtered by payment date and cashier as CSV."""
-        if not request.user.is_staff:
-            raise PermissionDenied("Only staff members can export payments.")
+        if not is_office_staff(request.user):
+            raise PermissionDenied("Only office staff members can export payments.")
 
         payment_date = request.GET.get("payment_date") or request.GET.get("date")
         date_from = request.GET.get("date_from")
@@ -125,7 +126,7 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
     @admin.action(description="Export selected payments to CSV")
     def export_selected_payments_csv(self, request, queryset):
         """Admin action to export selected payments to CSV."""
-        if not request.user.is_staff:
+        if not is_office_staff(request.user):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
         return ExportService.export_payments_to_csv(queryset=queryset)
@@ -136,7 +137,7 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
 
     def post_payment_view(self, request):
         """Dedicated Cashier posting screen with account lookup and unpaid bills summary."""
-        if not self._is_cashier_or_admin(request):
+        if not is_cashier_or_admin(request.user):
             raise PermissionDenied("Only cashiers or administrators can post payments.")
 
         account = None
@@ -198,6 +199,13 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
                     return HttpResponseRedirect(reverse("admin:billing_payment_changelist"))
                 except ValidationError as exc:
                     self.message_user(request, f"Payment posting failed: {exc}", messages.ERROR)
+                except IntegrityError:
+                    self.message_user(
+                        request,
+                        "Payment posting failed: Official receipt number already exists "
+                        "or conflicted with another payment.",
+                        messages.ERROR,
+                    )
                 except Exception as exc:
                     logger.exception("Unexpected error posting payment: %s", exc)
                     self.message_user(

@@ -6,6 +6,7 @@ from django.test import RequestFactory
 from django.urls import reverse
 
 from apps.billing.admin import BillAdmin, PaymentAdmin, WaterAccountAdmin
+from apps.billing.forms import PostPaymentForm
 from apps.billing.models import Bill, Payment, WaterAccount
 from apps.billing.tests.factories import (
     AdministratorUserFactory,
@@ -13,6 +14,7 @@ from apps.billing.tests.factories import (
     BillingClerkUserFactory,
     CashierUserFactory,
     PaymentFactory,
+    PlumberUserFactory,
     SupervisorUserFactory,
     UserFactory,
     WaterAccountFactory,
@@ -65,9 +67,30 @@ class TestPaymentAdminPermissions:
 
         req_staff = rf.get("/")
         req_staff.user = regular_staff
-        assert admin.has_view_permission(req_staff) is True
+        assert admin.has_view_permission(req_staff) is False
         assert admin.has_add_permission(req_staff) is False
         assert admin.has_delete_permission(req_staff) is False
+
+        req_plumber = rf.get("/")
+        req_plumber.user = PlumberUserFactory(is_staff=True)
+        assert admin.has_view_permission(req_plumber) is False
+
+        req_inactive = rf.get("/")
+        req_inactive.user = CashierUserFactory(is_active=False)
+        assert admin.has_view_permission(req_inactive) is False
+
+    def test_post_payment_form_is_transport_only(self):
+        bill = BillFactory(amount=Decimal("100.00"), payment_status=Bill.PaymentStatus.UNPAID)
+        PaymentFactory(bill=bill, amount=Decimal("50.00"), receipt_number="OR-FORM-EXIST")
+        form = PostPaymentForm(
+            data={
+                "bill": bill.pk,
+                "amount": "999.00",
+                "receipt_number": "OR-FORM-EXIST",
+                "payment_date": "2026-02-15",
+            }
+        )
+        assert form.is_valid(), form.errors
 
     def test_bill_admin_deletion_denied_for_all_roles(self):
         site = DummySite()

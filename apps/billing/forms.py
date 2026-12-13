@@ -110,22 +110,4 @@ class PostPaymentForm(forms.Form):
         receipt = self.cleaned_data["receipt_number"].strip()
         if not receipt:
             raise forms.ValidationError("Official receipt number cannot be blank.")
-        from .models import Payment
-
-        if Payment.objects.filter(receipt_number=receipt).exists():
-            raise forms.ValidationError(f"Payment with receipt number '{receipt}' already exists.")
         return receipt
-
-    def clean(self):
-        cleaned_data = super().clean()
-        bill = cleaned_data.get("bill")
-        amount = cleaned_data.get("amount")
-
-        if bill and amount:
-            if amount > bill.remaining_balance:
-                self.add_error(
-                    "amount",
-                    f"Payment amount ₱{amount} exceeds remaining bill balance of "
-                    f"₱{bill.remaining_balance}.",
-                )
-        return cleaned_data

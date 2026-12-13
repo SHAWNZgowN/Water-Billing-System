@@ -9,7 +9,7 @@ from django.utils.html import format_html
 
 from ..forms import GenerateBillsForm
 from ..models import Bill
-from ..permissions import BillingClerkOrAdminMixin
+from ..permissions import BillingClerkOrAdminMixin, is_billing_clerk_or_admin, is_office_staff
 from ..reports import ExportService
 from ..services import BillingService
 
@@ -63,7 +63,9 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
         "balance_display",
         "tariff_snapshot",
         "issuing_user",
+        "payment_status",
         "issue_date",
+        "due_date",
         "created_at",
         "updated_at",
         "post_payment_link",
@@ -71,6 +73,12 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
     )
     ordering = ("-billing_period", "account__account_number")
     date_hierarchy = "created_at"
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
     @admin.display(description="Consumption")
     def consumption_display(self, obj):
@@ -127,8 +135,8 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
 
     def export_bills_csv_view(self, request):
         """Export utility bills filtered by billing period and classification as CSV."""
-        if not request.user.is_staff:
-            raise PermissionDenied("Only staff members can export bills.")
+        if not is_office_staff(request.user):
+            raise PermissionDenied("Only office staff members can export bills.")
 
         billing_period = request.GET.get("billing_period")
         classification = request.GET.get("classification") or request.GET.get(
@@ -142,14 +150,14 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
     @admin.action(description="Export selected bills to CSV")
     def export_selected_bills_csv(self, request, queryset):
         """Admin action to export selected bills to CSV."""
-        if not request.user.is_staff:
+        if not is_office_staff(request.user):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
         return ExportService.export_bills_to_csv(queryset=queryset)
 
     def generate_bills_view(self, request):
         """Explicit admin action view to generate bills for a chosen monthly billing period."""
-        if not self._is_billing_clerk_or_admin(request):
+        if not is_billing_clerk_or_admin(request.user):
             raise PermissionDenied("Only billing clerks or administrators can generate bills.")
 
         if request.method == "POST":

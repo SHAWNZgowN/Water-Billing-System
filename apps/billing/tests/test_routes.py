@@ -211,6 +211,18 @@ class TestRouteAssignmentModel:
                 route=route, reader=supervisor, billing_period="2026-10"
             )
 
+    def test_rejects_inactive_plumber_reader(self):
+        from apps.billing.models import RouteAssignment
+
+        route = self._make_route("Route Inactive Reader")
+        inactive_reader = self._make_plumber("plumber_inactive")
+        inactive_reader.is_active = False
+        inactive_reader.save(update_fields=["is_active"])
+        with pytest.raises(ValidationError):
+            RouteAssignment.objects.create(
+                route=route, reader=inactive_reader, billing_period="2026-11"
+            )
+
 
 @pytest.mark.django_db
 class TestRouteAdminAccess:
