@@ -70,7 +70,8 @@ The interactive Swagger UI at `/api/v1/docs/` exists only while `DEBUG=True` and
 ## Endpoints
 
 - `POST /api/v1/token/` (JWT obtain access and refresh token pair)
-- `POST /api/v1/token/refresh/` (JWT refresh access token)
+- `POST /api/v1/token/refresh/` (JWT refresh access token with refresh rotation)
+- `POST /api/v1/token/blacklist/` (JWT refresh token revocation / logout)
 - `GET /api/v1/plumber/smoke/` (Plumber smoke test / connectivity check)
 - `GET /api/v1/plumber/worklist/` (Assigned Route Assignment worklist)
 - `GET /api/v1/plumber/worklist/<int:assignment_id>/` (Route Assignment detail)
@@ -115,9 +116,12 @@ response to discover whether a username exists.
 | Refresh | 7 days | Exchange at `POST /api/v1/token/refresh/` for a new access token. |
 
 - Tokens are signed with HMAC SHA-256 (`HS256`) using the server's `SECRET_KEY`.
-- Refresh rotation and refresh blacklisting are disabled. A refresh response
-  contains a new `access` token only; the original refresh token remains valid
-  for its full 7-day lifetime.
+- Refresh rotation and refresh blacklisting are enabled. A refresh response
+  contains both a new `access` token and a new `refresh` token, and the prior
+  refresh token is blacklisted immediately.
+- Password/credential changes immediately revoke all existing access and refresh
+  tokens (`CHECK_REVOKE_TOKEN`). Device sessions can also be invalidated
+  explicitly by posting the refresh token to `POST /api/v1/token/blacklist/`.
 - On a `401` from a protected endpoint, refresh the access token once. If the
   refresh request also returns `401`, discard both tokens and send the user back
   to login. Do not retry a rejected refresh token.

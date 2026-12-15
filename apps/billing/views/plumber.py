@@ -1,5 +1,6 @@
 import mimetypes
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import FileResponse
@@ -24,11 +25,16 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.serializers import (
+    TokenBlacklistSerializer,
     TokenObtainPairSerializer,
     TokenRefreshSerializer,
 )
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
+from rest_framework_simplejwt.utils import get_md5_hash_password
 from rest_framework_simplejwt.views import (
+    TokenBlacklistView,
     TokenObtainPairView,
     TokenRefreshView,
 )
@@ -73,12 +79,16 @@ TOKEN_PAIR_EXAMPLE = OpenApiExample(
     response_only=True,
 )
 TOKEN_REFRESH_EXAMPLE = OpenApiExample(
-    "New access token",
+    "Rotated access and refresh pair",
     value={
         "access": (
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
             "eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzMyMDAwfQ.signature"
-        )
+        ),
+        "refresh": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyNTYwMH0.signature"
+        ),
     },
     response_only=True,
 )
@@ -210,11 +220,12 @@ SUBMISSION_REPLAY_EXAMPLE = OpenApiExample(
         },
         description=(
             "Obtain a JWT access/refresh pair for an active user. Access tokens "
-            "expire after 60 minutes and refresh tokens after 7 days; refresh does "
-            "not rotate the refresh token. The endpoint is limited to 20 requests "
-            "per minute per client IP and returns 429 with Retry-After when exceeded. "
-            "Any active role may obtain a token; each endpoint enforces its own role "
-            "and object-level permissions."
+            "expire after 60 minutes and refresh tokens after 7 days; refresh "
+            "rotates and blacklists the prior refresh token, and password changes "
+            "immediately revoke existing tokens. The endpoint is limited to 20 "
+            "requests per minute per client IP and returns 429 with Retry-After "
+            "when exceeded. Any active role may obtain a token; each endpoint "
+            "enforces its own role and object-level permissions."
         ),
     )
 )
@@ -224,36 +235,86 @@ class ThrottledTokenObtainPairView(TokenObtainPairView):
     throttle_classes = [AuthTokenRateThrottle]
 
 
+class RevocationCheckedTokenRefreshSerializer(TokenRefreshSerializer):
+    """Enforce CHECK_REVOKE_TOKEN on refresh tokens, matching access-token revocation."""
+
+    def validate(self, attrs):
+        refresh = self.token_class(attrs["refresh"])
+        if jwt_settings.CHECK_REVOKE_TOKEN:
+            user_id = refresh.payload.get(jwt_settings.USER_ID_CLAIM)
+            user = get_user_model().objects.filter(**{jwt_settings.USER_ID_FIELD: user_id}).first()
+            if (
+                user is None
+                or not user.is_active
+                or refresh.payload.get(jwt_settings.REVOKE_TOKEN_CLAIM)
+                != get_md5_hash_password(user.password)
+            ):
+                raise InvalidToken("The user's password has been changed.")
+        return super().validate(attrs)
+
+
 @extend_schema_view(
     post=extend_schema(
         examples=[TOKEN_REFRESH_REQUEST_EXAMPLE],
         responses={
             200: OpenApiResponse(
                 response=TokenRefreshSerializer,
-                description="New access token; the refresh token is not rotated.",
+                description=(
+                    "New access token and rotated 7-day refresh token; the previous "
+                    "refresh token is blacklisted."
+                ),
                 examples=[TOKEN_REFRESH_EXAMPLE],
             ),
             401: OpenApiResponse(
                 response=AuthenticationErrorSerializer,
                 description=(
-                    "Invalid, expired, or inactive-user refresh token. The response "
-                    "identifies the token as not valid."
+                    "Invalid, expired, blacklisted, revoked, or inactive-user "
+                    "refresh token. The response identifies the token as not valid."
                 ),
                 examples=[INVALID_REFRESH_EXAMPLE],
             ),
             429: THROTTLED,
         },
         description=(
-            "Exchange a valid refresh token for a new 60-minute access token. The "
-            "refresh token remains valid for its original 7-day lifetime because "
-            "rotation is disabled. The endpoint is limited to 20 requests per minute "
-            "per client IP and returns 429 with Retry-After when exceeded. A 401 "
-            "means the client must authenticate again."
+            "Exchange a valid refresh token for a new 60-minute access token and "
+            "rotated 7-day refresh token. The previous refresh token is blacklisted on "
+            "rotation, and password changes immediately revoke existing tokens. "
+            "The endpoint is limited to 20 requests per minute per client IP and "
+            "returns 429 with Retry-After when exceeded. A 401 means the client "
+            "must authenticate again."
         ),
     )
 )
 class ThrottledTokenRefreshView(TokenRefreshView):
     """JWT token refresh endpoint protected by IP rate throttling."""
+
+    serializer_class = RevocationCheckedTokenRefreshSerializer
+    throttle_classes = [AuthTokenRateThrottle]
+
+
+@extend_schema_view(
+    post=extend_schema(
+        examples=[TOKEN_REFRESH_REQUEST_EXAMPLE],
+        responses={
+            200: OpenApiResponse(
+                response=TokenBlacklistSerializer,
+                description="Refresh token blacklisted; device session invalidated.",
+            ),
+            401: OpenApiResponse(
+                response=AuthenticationErrorSerializer,
+                description="Invalid, expired, or already-blacklisted refresh token.",
+                examples=[INVALID_REFRESH_EXAMPLE],
+            ),
+            429: THROTTLED,
+        },
+        description=(
+            "Blacklist a refresh token to invalidate a device session on logout "
+            "or device compromise. Limited to 20 requests per minute per client IP."
+        ),
+    )
+)
+class ThrottledTokenBlacklistView(TokenBlacklistView):
+    """JWT refresh-token revocation endpoint protected by IP rate throttling."""
 
     throttle_classes = [AuthTokenRateThrottle]
 

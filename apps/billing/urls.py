@@ -12,6 +12,7 @@ from .views.history import (
 )
 from .views.payments import PaymentViewSet, payment_receipt_view
 from .views.plumber import (
+    ThrottledTokenBlacklistView,
     ThrottledTokenObtainPairView,
     ThrottledTokenRefreshView,
     plumber_reading_image_view,
@@ -28,6 +29,7 @@ urlpatterns = [
     # JWT Authentication Endpoints
     path("token/", ThrottledTokenObtainPairView.as_view(), name="token-obtain-pair"),
     path("token/refresh/", ThrottledTokenRefreshView.as_view(), name="token-refresh"),
+    path("token/blacklist/", ThrottledTokenBlacklistView.as_view(), name="token-blacklist"),
     # Plumber Endpoints
     path("plumber/smoke/", plumber_smoke_test, name="plumber-smoke"),
     path("plumber/submission/", plumber_submission_view, name="plumber-submission"),

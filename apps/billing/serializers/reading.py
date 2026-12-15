@@ -5,7 +5,7 @@ from decimal import Decimal
 from django.urls import reverse
 from rest_framework import serializers
 
-from ..validators import validate_meter_reading_image
+from ..validators import today_pht, validate_meter_reading_image
 
 
 class PlumberReadingSubmissionSerializer(serializers.Serializer):
@@ -98,8 +98,8 @@ class PlumberReadingSubmissionSerializer(serializers.Serializer):
         return value
 
     def validate_reading_date(self, value: date) -> date:
-        """Confirm reading_date is not in the future."""
-        if value > date.today():
+        """Confirm reading_date is not in the future (Philippine Standard Time)."""
+        if value > today_pht():
             raise serializers.ValidationError("Reading date cannot be in the future.")
         return value
 

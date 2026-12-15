@@ -1195,10 +1195,11 @@ paths:
     post:
       operationId: token_create
       description: Obtain a JWT access/refresh pair for an active user. Access tokens
-        expire after 60 minutes and refresh tokens after 7 days; refresh does not
-        rotate the refresh token. The endpoint is limited to 20 requests per minute
-        per client IP and returns 429 with Retry-After when exceeded. Any active role
-        may obtain a token; each endpoint enforces its own role and object-level permissions.
+        expire after 60 minutes and refresh tokens after 7 days; refresh rotates and
+        blacklists the prior refresh token, and password changes immediately revoke
+        existing tokens. The endpoint is limited to 20 requests per minute per client
+        IP and returns 429 with Retry-After when exceeded. Any active role may obtain
+        a token; each endpoint enforces its own role and object-level permissions.
       tags:
       - token
       requestBody:
@@ -1257,21 +1258,18 @@ paths:
                   summary: Throttled request
           description: Rate limit exceeded; the Retry-After header states when to
             retry (429).
-  /api/v1/token/refresh/:
+  /api/v1/token/blacklist/:
     post:
-      operationId: token_refresh_create
-      description: Exchange a valid refresh token for a new 60-minute access token.
-        The refresh token remains valid for its original 7-day lifetime because rotation
-        is disabled. The endpoint is limited to 20 requests per minute per client
-        IP and returns 429 with Retry-After when exceeded. A 401 means the client
-        must authenticate again.
+      operationId: token_blacklist_create
+      description: Blacklist a refresh token to invalidate a device session on logout
+        or device compromise. Limited to 20 requests per minute per client IP.
       tags:
       - token
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TokenRefreshRequest'
+              $ref: '#/components/schemas/TokenBlacklistRequest'
             examples:
               RefreshCredential:
                 value:
@@ -1279,23 +1277,14 @@ paths:
                 summary: Refresh credential
           application/x-www-form-urlencoded:
             schema:
-              $ref: '#/components/schemas/TokenRefreshRequest'
+              $ref: '#/components/schemas/TokenBlacklistRequest'
           multipart/form-data:
             schema:
-              $ref: '#/components/schemas/TokenRefreshRequest'
+              $ref: '#/components/schemas/TokenBlacklistRequest'
         required: true
       responses:
         '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TokenRefresh'
-              examples:
-                NewAccessToken:
-                  value:
-                    access: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzMyMDAwfQ.signature
-                  summary: New access token
-          description: New access token; the refresh token is not rotated.
+          description: Refresh token blacklisted; device session invalidated.
         '401':
           content:
             application/json:
@@ -1306,8 +1295,72 @@ paths:
                   value:
                     detail: Token is expired
                   summary: Invalid or expired refresh token
-          description: Invalid, expired, or inactive-user refresh token. The response
-            identifies the token as not valid.
+          description: Invalid, expired, or already-blacklisted refresh token.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailError'
+              examples:
+                ThrottledRequest:
+                  value:
+                    detail: Request was throttled. Expected available in 42 seconds.
+                  summary: Throttled request
+          description: Rate limit exceeded; the Retry-After header states when to
+            retry (429).
+  /api/v1/token/refresh/:
+    post:
+      operationId: token_refresh_create
+      description: Exchange a valid refresh token for a new 60-minute access token
+        and rotated 7-day refresh token. The previous refresh token is blacklisted
+        on rotation, and password changes immediately revoke existing tokens. The
+        endpoint is limited to 20 requests per minute per client IP and returns 429
+        with Retry-After when exceeded. A 401 means the client must authenticate again.
+      tags:
+      - token
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevocationCheckedTokenRefreshRequest'
+            examples:
+              RefreshCredential:
+                value:
+                  refresh: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyMjAwMH0.signature
+                summary: Refresh credential
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RevocationCheckedTokenRefreshRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RevocationCheckedTokenRefreshRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenRefresh'
+              examples:
+                RotatedAccessAndRefreshPair:
+                  value:
+                    access: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzMyMDAwfQ.signature
+                    refresh: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyNTYwMH0.signature
+                  summary: Rotated access and refresh pair
+          description: New access token and rotated 7-day refresh token; the previous
+            refresh token is blacklisted.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+              examples:
+                InvalidOrExpiredRefreshToken:
+                  value:
+                    detail: Token is expired
+                  summary: Invalid or expired refresh token
+          description: Invalid, expired, blacklisted, revoked, or inactive-user refresh
+            token. The response identifies the token as not valid.
         '429':
           content:
             application/json:
@@ -1857,6 +1910,16 @@ components:
         * `held` - held
         * `approved` - approved
         * `rejected` - rejected
+    RevocationCheckedTokenRefreshRequest:
+      type: object
+      description: Enforce CHECK_REVOKE_TOKEN on refresh tokens, matching access-token
+        revocation.
+      properties:
+        refresh:
+          type: string
+          minLength: 1
+      required:
+      - refresh
     StatusEnum:
       enum:
       - pending
@@ -1869,6 +1932,15 @@ components:
         * `held` - held
         * `approved` - approved
         * `rejected` - rejected
+    TokenBlacklistRequest:
+      type: object
+      properties:
+        refresh:
+          type: string
+          writeOnly: true
+          minLength: 1
+      required:
+      - refresh
     TokenObtainPair:
       type: object
       properties:
@@ -1901,16 +1973,10 @@ components:
         access:
           type: string
           readOnly: true
-      required:
-      - access
-    TokenRefreshRequest:
-      type: object
-      properties:
         refresh:
           type: string
-          writeOnly: true
-          minLength: 1
       required:
+      - access
       - refresh
     WorklistAssignment:
       type: object

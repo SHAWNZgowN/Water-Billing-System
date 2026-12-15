@@ -81,6 +81,10 @@ class TestProductionSettings:
         """Verify production security flags are set."""
         os.environ["DJANGO_SECRET_KEY"] = "test-key-for-checking"
         os.environ["ALLOWED_HOSTS"] = "example.com"
+        os.environ["DB_NAME"] = "waterworks"
+        os.environ["DB_USER"] = "waterworks"
+        os.environ["DB_PASSWORD"] = "test-db-password"  # nosec B105
+        os.environ["DB_HOST"] = "localhost"
         try:
             import importlib
 
@@ -97,8 +101,15 @@ class TestProductionSettings:
             assert prod.SECURE_CONTENT_TYPE_NOSNIFF is True
             assert prod.X_FRAME_OPTIONS == "DENY"
         finally:
-            os.environ.pop("DJANGO_SECRET_KEY", None)
-            os.environ.pop("ALLOWED_HOSTS", None)
+            for key in (
+                "DJANGO_SECRET_KEY",
+                "ALLOWED_HOSTS",
+                "DB_NAME",
+                "DB_USER",
+                "DB_PASSWORD",
+                "DB_HOST",
+            ):
+                os.environ.pop(key, None)
 
 
 class TestBaseSettings:
@@ -146,5 +157,7 @@ class TestBaseSettings:
 
         assert api_settings.ACCESS_TOKEN_LIFETIME == timedelta(minutes=60)
         assert api_settings.REFRESH_TOKEN_LIFETIME == timedelta(days=7)
-        assert api_settings.ROTATE_REFRESH_TOKENS is False
+        assert api_settings.ROTATE_REFRESH_TOKENS is True
+        assert api_settings.BLACKLIST_AFTER_ROTATION is True
+        assert api_settings.CHECK_REVOKE_TOKEN is True
         assert api_settings.SIGNING_KEY == settings.SECRET_KEY
