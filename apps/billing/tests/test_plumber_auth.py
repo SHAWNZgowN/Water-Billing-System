@@ -144,7 +144,9 @@ class TestJWTConfigurationAndEndpoints:
         """Token lifetimes and secrets must be explicitly configured through settings."""
         assert api_settings.ACCESS_TOKEN_LIFETIME == timedelta(minutes=60)
         assert api_settings.REFRESH_TOKEN_LIFETIME == timedelta(days=7)
-        assert api_settings.ROTATE_REFRESH_TOKENS is False
+        assert api_settings.ROTATE_REFRESH_TOKENS is True
+        assert api_settings.BLACKLIST_AFTER_ROTATION is True
+        assert api_settings.CHECK_REVOKE_TOKEN is True
         assert api_settings.SIGNING_KEY == settings.SECRET_KEY
         assert api_settings.ALGORITHM == "HS256"
 
@@ -184,7 +186,7 @@ class TestJWTConfigurationAndEndpoints:
         assert resp_wrong_pw.json() == resp_nonexistent.json()
 
     def test_refresh_token_yields_new_access_token(self, api_client, plumber_tokens):
-        """Valid refresh token provides a new access token without rotating the refresh token."""
+        """Valid refresh token rotates refresh token and blacklists the prior one."""
         refresh_token = plumber_tokens["refresh"]
         response = api_client.post(
             "/api/v1/token/refresh/",
@@ -194,16 +196,53 @@ class TestJWTConfigurationAndEndpoints:
         assert response.status_code == status.HTTP_200_OK
         data = response.json()
         assert "access" in data
-        assert "refresh" not in data
+        assert "refresh" in data
+        assert data["refresh"] != refresh_token
         assert len(data["access"]) > 20
 
-        # The original refresh token remains usable because rotation is disabled.
-        second = api_client.post(
+        # Replaying the rotated-out refresh token must be rejected.
+        replayed = api_client.post(
             "/api/v1/token/refresh/",
             {"refresh": refresh_token},
             format="json",
         )
-        assert second.status_code == status.HTTP_200_OK
+        assert replayed.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_password_change_revokes_existing_access_and_refresh_tokens(
+        self, api_client, plumber_user, plumber_tokens
+    ):
+        """Changing a user's password immediately invalidates access and refresh tokens."""
+        plumber_user.set_password("NewRotatedPass456!")
+        plumber_user.save(update_fields=["password"])
+
+        access_resp = api_client.get(
+            "/api/v1/plumber/smoke/",
+            HTTP_AUTHORIZATION=f"Bearer {plumber_tokens['access']}",
+        )
+        assert access_resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+        refresh_resp = api_client.post(
+            "/api/v1/token/refresh/",
+            {"refresh": plumber_tokens["refresh"]},
+            format="json",
+        )
+        assert refresh_resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_token_blacklist_invalidates_device_session(self, api_client, plumber_tokens):
+        """Posting a refresh token to /api/v1/token/blacklist/ prevents further refreshes."""
+        blacklist_resp = api_client.post(
+            "/api/v1/token/blacklist/",
+            {"refresh": plumber_tokens["refresh"]},
+            format="json",
+        )
+        assert blacklist_resp.status_code == status.HTTP_200_OK
+
+        refresh_resp = api_client.post(
+            "/api/v1/token/refresh/",
+            {"refresh": plumber_tokens["refresh"]},
+            format="json",
+        )
+        assert refresh_resp.status_code == status.HTTP_401_UNAUTHORIZED
 
     def test_invalid_refresh_token_denied(self, api_client):
         """Invalid refresh token returns 401 unauthorized."""

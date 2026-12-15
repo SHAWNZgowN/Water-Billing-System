@@ -719,6 +719,10 @@ class TestSecurityHardeningAndDataIsolation:
             # 3. Valid production configuration
             sys.modules.pop("config.settings.production", None)
             monkeypatch.setenv("ALLOWED_HOSTS", "corteswater.example.com")
+            monkeypatch.setenv("DB_NAME", "waterworks")
+            monkeypatch.setenv("DB_USER", "waterworks")
+            monkeypatch.setenv("DB_PASSWORD", "test-db-password")
+            monkeypatch.setenv("DB_HOST", "localhost")
             import config.settings.production as prod_settings
 
             assert prod_settings.DEBUG is False

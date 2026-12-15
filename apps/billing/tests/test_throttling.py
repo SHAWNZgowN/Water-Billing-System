@@ -302,3 +302,77 @@ class TestThrottlingSuite:
             format="json",
         )
         assert resp3.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+    @pytest.mark.parametrize(
+        "num_proxies,xff_template",
+        [
+            (0, "198.51.100.{i}"),
+            (1, "198.51.100.{i}, 203.0.113.10"),
+        ],
+    )
+    def test_spoofed_xff_cannot_bypass_jwt_login_or_refresh_throttle(
+        self, plumber_user, num_proxies, xff_template
+    ):
+        """Rotating spoofed X-Forwarded-For headers cannot bypass JWT throttles."""
+        with override_settings(
+            REST_FRAMEWORK={
+                "DEFAULT_AUTHENTICATION_CLASSES": [
+                    "rest_framework.authentication.SessionAuthentication",
+                ],
+                "DEFAULT_PERMISSION_CLASSES": [
+                    "rest_framework.permissions.IsAuthenticated",
+                ],
+                "DEFAULT_THROTTLE_CLASSES": [],
+                "DEFAULT_THROTTLE_RATES": {
+                    "auth_token": "2/minute",
+                    "plumber_submission": "120/hour",
+                },
+                "NUM_PROXIES": num_proxies,
+            }
+        ):
+            client = APIClient()
+            login_url = reverse("token-obtain-pair")
+            refresh_url = reverse("token-refresh")
+            login_payload = {"username": plumber_user.username, "password": "securepassword123"}
+
+            # 2 login requests with rotating spoofed XFF exhaust the 2/minute bucket
+            for i in range(2):
+                resp = client.post(
+                    login_url,
+                    login_payload,
+                    format="json",
+                    REMOTE_ADDR="10.0.0.5",
+                    HTTP_X_FORWARDED_FOR=xff_template.format(i=i + 1),
+                )
+                assert resp.status_code == status.HTTP_200_OK
+
+            # 3rd login with a new spoofed XFF is still throttled
+            resp_login_blocked = client.post(
+                login_url,
+                login_payload,
+                format="json",
+                REMOTE_ADDR="10.0.0.5",
+                HTTP_X_FORWARDED_FOR=xff_template.format(i=99),
+            )
+            assert resp_login_blocked.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+            # Clear cache and verify refresh endpoint is equally resistant
+            cache.clear()
+            for i in range(2):
+                resp = client.post(
+                    refresh_url,
+                    {"refresh": "dummy-refresh-token"},
+                    format="json",
+                    REMOTE_ADDR="10.0.0.5",
+                    HTTP_X_FORWARDED_FOR=xff_template.format(i=i + 10),
+                )
+                assert resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+            resp_refresh_blocked = client.post(
+                refresh_url,
+                {"refresh": "dummy-refresh-token"},
+                format="json",
+                REMOTE_ADDR="10.0.0.5",
+                HTTP_X_FORWARDED_FOR=xff_template.format(i=199),
+            )
+            assert resp_refresh_blocked.status_code == status.HTTP_429_TOO_MANY_REQUESTS

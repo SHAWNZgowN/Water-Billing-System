@@ -20,6 +20,7 @@ from ..models import (
     ReadingImportRow,
     WaterAccount,
 )
+from ..validators import today_pht
 from .reading_csv import REQUIRED_HEADERS
 
 PERIOD_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -67,7 +68,7 @@ def validate_field_formats(
     if values.get("reading_date", ""):
         try:
             parsed_date = datetime.strptime(values.get("reading_date", ""), "%Y-%m-%d").date()
-            if parsed_date > date.today():
+            if parsed_date > today_pht():
                 errors.append("Reading date cannot be in the future.")
         except ValueError:
             errors.append(

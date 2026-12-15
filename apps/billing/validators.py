@@ -1,13 +1,23 @@
 import os
+from datetime import date
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 from PIL.Image import DecompressionBombError
+
+PHT_TZ = ZoneInfo("Asia/Manila")
 
 SUPPORTED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 SUPPORTED_IMAGE_FORMATS = {"JPEG", "PNG"}
 DEFAULT_MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5 MB
+
+
+def today_pht() -> date:
+    """Return the current calendar date in Philippine Standard Time (Asia/Manila)."""
+    return timezone.localdate(timezone=PHT_TZ)
 
 
 def validate_meter_reading_image(file):
