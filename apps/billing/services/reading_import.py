@@ -6,8 +6,6 @@ live in :mod:`apps.billing.imports.reading_csv`; per-row domain validation lives
 in :mod:`apps.billing.imports.reading_rows`.
 """
 
-from decimal import Decimal
-
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
@@ -27,6 +25,13 @@ from ..models import (
     WaterAccount,
 )
 from ..permissions import is_supervisor_or_admin
+from .reading_evaluation import (
+    evaluate_account_meter_eligibility,
+    evaluate_consumption,
+    get_abnormal_threshold,
+    has_active_reading_for_period,
+    previous_approved_reading_for,
+)
 
 
 class ReadingImportService:
@@ -51,11 +56,12 @@ class ReadingImportService:
                 "Only supervisors or administrators can upload reading imports."
             )
 
-        content_bytes = read_content_bytes(file)
+        max_size = getattr(settings, "METER_READING_CSV_MAX_SIZE", 5 * 1024 * 1024)
+        content_bytes = read_content_bytes(file, max_size=max_size)
         validate_csv_file_metadata(
             content_bytes,
             original_filename,
-            max_size=getattr(settings, "METER_READING_CSV_MAX_SIZE", 5 * 1024 * 1024),
+            max_size=max_size,
         )
         reader, header_map, field_to_col, remarks_col = parse_csv_content(content_bytes)
 
@@ -74,9 +80,7 @@ class ReadingImportService:
         valid_rows_count = 0
         error_rows_count = 0
 
-        abnormal_threshold = Decimal(
-            str(getattr(settings, "ABNORMAL_CONSUMPTION_THRESHOLD", 50.0))
-        )
+        abnormal_threshold = get_abnormal_threshold()
 
         for row_values in reader:
             if not any(val.strip() for val in row_values):
@@ -118,6 +122,8 @@ class ReadingImportService:
         if check_permission and not is_supervisor_or_admin(user):
             raise PermissionDenied("Only supervisors or administrators can confirm imports.")
 
+        batch = ReadingImportBatch.objects.select_for_update().get(pk=batch.pk)
+
         if batch.status != ReadingImportBatch.Status.PREVIEWED:
             raise ValidationError(
                 f"Batch #{batch.pk} cannot be confirmed because it is already {batch.status}."
@@ -132,10 +138,55 @@ class ReadingImportService:
         if not valid_rows:
             raise ValidationError("No valid rows found to import.")
 
+        # Lock accounts and meters deterministically to prevent concurrent state
+        # drift or deadlocks while re-verifying eligibility and prior baselines.
+        account_numbers = sorted({row.account_number for row in valid_rows})
+        meter_serials = sorted({row.meter_serial_number for row in valid_rows})
+        accounts_by_number = {
+            acct.account_number: acct
+            for acct in WaterAccount.objects.select_for_update()
+            .filter(account_number__in=account_numbers)
+            .order_by("pk")
+        }
+        meters_by_serial = {
+            mtr.serial_number: mtr
+            for mtr in Meter.objects.select_for_update()
+            .filter(serial_number__in=meter_serials)
+            .order_by("pk")
+        }
+
+        abnormal_threshold = get_abnormal_threshold()
         created_readings = []
         for row in valid_rows:
-            account = WaterAccount.objects.get(account_number=row.account_number)
-            meter = Meter.objects.get(serial_number=row.meter_serial_number)
+            account = accounts_by_number.get(row.account_number)
+            if account is None:
+                raise ValidationError(
+                    f"Row #{row.row_number}: Account '{row.account_number}' not found."
+                )
+            meter = meters_by_serial.get(row.meter_serial_number)
+            if meter is None:
+                raise ValidationError(
+                    f"Row #{row.row_number}: Meter '{row.meter_serial_number}' not found."
+                )
+
+            eligibility_errors = evaluate_account_meter_eligibility(account, meter)
+            if eligibility_errors:
+                raise ValidationError(
+                    f"Row #{row.row_number}: {'; '.join(eligibility_errors.values())}"
+                )
+
+            if has_active_reading_for_period(account, row.billing_period):
+                raise ValidationError(
+                    f"Row #{row.row_number}: Reading for account '{account.account_number}' "
+                    f"and period '{row.billing_period}' already exists."
+                )
+
+            previous_reading = previous_approved_reading_for(
+                account.id, meter.id, row.billing_period, meter.initial_reading
+            )
+            consumption, is_abnormal = evaluate_consumption(
+                row.current_reading, previous_reading, abnormal_threshold=abnormal_threshold
+            )
 
             reading = MeterReading(
                 account=account,
@@ -143,12 +194,12 @@ class ReadingImportService:
                 billing_period=row.billing_period,
                 reading_date=row.reading_date,
                 current_reading=row.current_reading,
-                previous_reading=row.previous_reading,
-                consumption=row.consumption,
+                previous_reading=previous_reading,
+                consumption=consumption,
                 remarks=row.remarks,
                 submitting_user=batch.uploader,
                 batch=batch,
-                is_abnormal=row.is_abnormal,
+                is_abnormal=is_abnormal,
                 status=MeterReading.Status.PENDING,
             )
             reading.save()

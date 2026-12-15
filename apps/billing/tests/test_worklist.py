@@ -392,7 +392,7 @@ class TestWorklistReadingState:
         assert by_account["ACC-WL-611"]["reading_state"] == "pending"
         assert by_account["ACC-WL-611"]["is_writable"] is False
         assert by_account["ACC-WL-612"]["reading_state"] == "rejected"
-        assert by_account["ACC-WL-612"]["is_writable"] is False
+        assert by_account["ACC-WL-612"]["is_writable"] is True
         assert by_account["ACC-WL-613"]["reading_state"] == "not_started"
         assert by_account["ACC-WL-613"]["is_writable"] is True
         assert open_stop.pk == by_account["ACC-WL-613"]["route_stop_id"]

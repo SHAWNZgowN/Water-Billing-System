@@ -97,7 +97,7 @@ class TestSupervisorApproveReading:
         )
         assert approved.status == MeterReading.Status.APPROVED
         assert approved.is_billable is True
-        assert approved.rejection_reason == "High reading verified legitimate pool filling"
+        assert approved.rejection_reason == ""
 
     def test_approve_abnormal_pending_without_notes_raises_validation_error(
         self, supervisor, abnormal_reading
@@ -136,7 +136,7 @@ class TestSupervisorHoldReading:
         assert held.status == MeterReading.Status.HELD
         assert held.reviewed_by == supervisor
         assert held.reviewed_at is not None
-        assert held.rejection_reason == "Consumption spike requires verification"
+        assert held.rejection_reason == ""
         assert held.is_billable is False
 
         audit = AuditLog.objects.filter(

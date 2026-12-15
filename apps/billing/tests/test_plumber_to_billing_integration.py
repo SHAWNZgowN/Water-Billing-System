@@ -586,7 +586,7 @@ class TestNegativeBillingNonApprovedStates:
             reading, supervisor, reason="Excessive consumption; field audit required"
         )
         assert held_reading.status == MeterReading.Status.HELD
-        assert held_reading.rejection_reason == "Excessive consumption; field audit required"
+        assert held_reading.rejection_reason == ""
 
         # Billing clerk cannot bill held reading
         res = BillingService.generate_bills_for_period(billing_period=period, user=billing_clerk)

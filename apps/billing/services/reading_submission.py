@@ -17,13 +17,18 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 
-from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models.fields.files import FieldFile
 
 from ..models import AuditLog, Meter, MeterReading, Tariff, WaterAccount
 from ..permissions import is_admin, is_plumber_or_admin
+from .reading_evaluation import (
+    evaluate_account_meter_eligibility,
+    evaluate_consumption,
+    has_active_reading_for_period,
+    previous_approved_reading_for,
+)
 from .tariff import TariffService
 
 logger = logging.getLogger(__name__)
@@ -108,15 +113,28 @@ class ReadingSubmissionService:
                 {"meter_condition": f"Invalid meter condition '{meter_condition}'."}
             )
 
-        # Stateful resolution owned here so the DRF serializer stays
-        # transport-only (parsing + primitive validation + image checks).
-        account = account or cls.resolve_account(account_number)
-        meter = meter or cls.resolve_meter(meter_serial_number)
+        # Normalize raw identifiers first so idempotency replay and non-admin
+        # route-assignment checks run before revealing whether an arbitrary
+        # account or meter exists or is active.
+        resolved_account_number = (
+            account.account_number
+            if account is not None
+            else (str(account_number).strip() if account_number else "")
+        )
+        resolved_meter_serial = (
+            meter.serial_number
+            if meter is not None
+            else (str(meter_serial_number).strip() if meter_serial_number else "")
+        )
+        if not resolved_account_number:
+            raise ValidationError({"account_number": "Account number is required."})
+        if not resolved_meter_serial:
+            raise ValidationError({"meter_serial_number": "Meter serial number is required."})
 
         image_hash = cls.compute_image_hash(meter_image)
         canonical_payload = cls.canonicalize_payload(
-            account_number=account.account_number,
-            meter_serial_number=meter.serial_number,
+            account_number=resolved_account_number,
+            meter_serial_number=resolved_meter_serial,
             billing_period=billing_period,
             reading_date=reading_date,
             current_reading=current_reading,
@@ -134,30 +152,30 @@ class ReadingSubmissionService:
         if replay is not None:
             return replay
 
-        # Ensure meter belongs to account
-        if meter.account_id != account.id:
-            raise ValidationError(
-                {
-                    "meter_serial_number": (
-                        f"Meter '{meter.serial_number}' does not belong "
-                        f"to account '{account.account_number}'."
-                    )
-                }
+        # For non-admin Meter Readers, enforce Route Assignment / Route Stop
+        # authorization before revealing account/meter existence or status.
+        if not is_admin(submitting_user):
+            route_stop = cls.resolve_assigned_route_stop_by_identifiers(
+                submitting_user,
+                resolved_account_number,
+                resolved_meter_serial,
+                billing_period,
+            )
+            account = account or route_stop.account
+            meter = meter or route_stop.meter
+        else:
+            account = account or cls.resolve_account(resolved_account_number)
+            meter = meter or cls.resolve_meter(resolved_meter_serial)
+            route_stop = cls.resolve_assigned_route_stop(
+                submitting_user, account, meter, billing_period
             )
 
-        # Ensure meter is active
-        if not meter.is_active:
-            raise ValidationError(
-                {"meter_serial_number": f"Meter '{meter.serial_number}' is inactive."}
-            )
+        eligibility_errors = evaluate_account_meter_eligibility(account, meter)
+        if eligibility_errors:
+            raise ValidationError(eligibility_errors)
 
-        # Assignment-aware authorization at the shared service boundary.
-        route_stop = cls.resolve_assigned_route_stop(
-            submitting_user, account, meter, billing_period
-        )
-
-        # Ensure duplicate account and billing period does not exist
-        if MeterReading.objects.filter(account=account, billing_period=billing_period).exists():
+        # Ensure duplicate active (non-rejected) account and billing period does not exist
+        if has_active_reading_for_period(account, billing_period):
             # Check if this existing reading matches our submission in a concurrent race
             replay = cls.replay_existing_submission(
                 submitting_user, client_submission_id, canonical_payload
@@ -174,38 +192,10 @@ class ReadingSubmissionService:
                 }
             )
 
-        # Previous Approved reading or meter initial reading
-        prev_approved = (
-            MeterReading.objects.filter(
-                account=account,
-                meter=meter,
-                status=MeterReading.Status.APPROVED,
-            )
-            .order_by("-reading_date", "-billing_period")
-            .first()
+        previous_reading = previous_approved_reading_for(
+            account.id, meter.id, billing_period, meter.initial_reading
         )
-        if prev_approved:
-            previous_reading = prev_approved.current_reading
-        else:
-            previous_reading = meter.initial_reading
-
-        # Current reading cannot be less than previous reading
-        consumption = current_reading - previous_reading
-        if consumption < Decimal("0.000"):
-            raise ValidationError(
-                {
-                    "current_reading": (
-                        f"Current reading ({current_reading}) cannot be less than "
-                        f"previous reading ({previous_reading})."
-                    )
-                }
-            )
-
-        # Configurable abnormal consumption threshold
-        abnormal_threshold = Decimal(
-            str(getattr(settings, "ABNORMAL_CONSUMPTION_THRESHOLD", 50.0))
-        )
-        is_abnormal = consumption > abnormal_threshold
+        consumption, is_abnormal = evaluate_consumption(current_reading, previous_reading)
 
         # Tariff resolution and charge calculation preview (no Bill created!)
         try:
@@ -241,13 +231,23 @@ class ReadingSubmissionService:
         try:
             cls.persist_pending_reading(reading, submitting_user, client_submission_id)
         except IntegrityError:
-            # Race condition under concurrent requests with the same user and UUID:
-            # the winning transaction may already have committed this submission.
+            # Race condition under concurrent requests: either the winning
+            # transaction committed this same client_submission_id (replay) or
+            # another submission won the active account-period uniqueness slot.
             replay = cls.replay_existing_submission(
                 submitting_user, client_submission_id, canonical_payload
             )
             if replay is not None:
                 return replay
+            if has_active_reading_for_period(account, billing_period):
+                raise ValidationError(
+                    {
+                        "billing_period": (
+                            f"Reading for account '{account.account_number}' "
+                            f"and period '{billing_period}' already exists."
+                        )
+                    }
+                )
             raise
 
         return ReadingSubmissionResult(
@@ -280,6 +280,39 @@ class ReadingSubmissionService:
             return Meter.objects.select_related("account").get(serial_number=resolved_serial)
         except Meter.DoesNotExist:
             raise ValidationError({"meter_serial_number": f"Meter '{resolved_serial}' not found."})
+
+    @staticmethod
+    def resolve_assigned_route_stop_by_identifiers(
+        submitting_user,
+        account_number: str,
+        meter_serial_number: str,
+        billing_period: str,
+    ):
+        """Enforce active route-stop assignment by raw identifiers before existence lookups."""
+        from ..models import RouteAssignment, RouteStop
+
+        assigned_route_ids = RouteAssignment.objects.filter(
+            reader=submitting_user,
+            billing_period=billing_period,
+            status=RouteAssignment.Status.ACTIVE,
+        ).values_list("route_id", flat=True)
+        stop = (
+            RouteStop.objects.filter(
+                route_id__in=assigned_route_ids,
+                account__account_number=account_number,
+                meter__serial_number=meter_serial_number,
+                is_active=True,
+            )
+            .select_related("route", "account__classification", "account__customer", "meter")
+            .order_by("route_id", "sequence")
+            .first()
+        )
+        if stop is None:
+            raise PermissionDenied(
+                "Account/meter is not part of your active assigned route stops "
+                f"for billing period '{billing_period}'."
+            )
+        return stop
 
     @staticmethod
     def resolve_assigned_route_stop(submitting_user, account, meter, billing_period):

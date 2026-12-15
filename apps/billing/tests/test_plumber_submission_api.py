@@ -316,11 +316,10 @@ class TestPlumberMeterReadingSubmissionAPI:
             "client_submission_id": str(uuid.uuid4()),
         }
         resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
-        assert resp.status_code == status.HTTP_400_BAD_REQUEST
-        assert "account_number" in resp.json()
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
 
     def test_meter_not_found_rejected(self, plumber_client, billing_setup):
-        """Non-existent meter serial number is rejected with field error."""
+        """Non-existent meter serial number is rejected with 403 before existence check."""
         account = billing_setup["account"]
 
         payload = {
@@ -332,11 +331,10 @@ class TestPlumberMeterReadingSubmissionAPI:
             "client_submission_id": str(uuid.uuid4()),
         }
         resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
-        assert resp.status_code == status.HTTP_400_BAD_REQUEST
-        assert "meter_serial_number" in resp.json()
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
 
     def test_meter_does_not_belong_to_account_rejected(self, plumber_client, billing_setup):
-        """Meter belonging to a different account is rejected."""
+        """Meter belonging to a different account is rejected with 403 before existence check."""
         account = billing_setup["account"]
         other_account = WaterAccountFactory(account_number="ACC-OTHER-999")
         other_meter = MeterFactory(serial_number="MTR-OTHER-999", account=other_account)
@@ -350,11 +348,10 @@ class TestPlumberMeterReadingSubmissionAPI:
             "client_submission_id": str(uuid.uuid4()),
         }
         resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
-        assert resp.status_code == status.HTTP_400_BAD_REQUEST
-        assert "meter_serial_number" in resp.json()
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
 
     def test_inactive_meter_rejected(self, plumber_client, billing_setup):
-        """Submissions on retired/inactive meters are rejected."""
+        """Submissions on unassigned retired/inactive meters are rejected with 403."""
         account = billing_setup["account"]
         inactive_meter = MeterFactory(
             serial_number="MTR-INACTIVE-01",
@@ -371,8 +368,7 @@ class TestPlumberMeterReadingSubmissionAPI:
             "client_submission_id": str(uuid.uuid4()),
         }
         resp = plumber_client.post(reverse("plumber-submission"), payload, format="json")
-        assert resp.status_code == status.HTTP_400_BAD_REQUEST
-        assert "meter_serial_number" in resp.json()
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
 
     def test_malformed_billing_period_rejected(self, plumber_client, billing_setup):
         """Malformed billing periods (non-YYYY-MM format) are rejected."""

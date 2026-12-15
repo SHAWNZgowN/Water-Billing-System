@@ -124,7 +124,13 @@ class TestCustomer:
 @pytest.mark.django_db
 class TestWaterAccount:
     def test_create(self):
-        wa = WaterAccountFactory()
+        wa = WaterAccount.objects.create(
+            account_number="ACC-DEFAULT-01",
+            customer=CustomerFactory(),
+            classification=AccountClassificationFactory(),
+            address="123 Test Street",
+            barangay="Barangay Test",
+        )
         assert wa.pk is not None
         assert wa.status == WaterAccount.Status.PENDING
 

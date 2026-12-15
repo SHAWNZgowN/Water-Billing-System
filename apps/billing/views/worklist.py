@@ -25,8 +25,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from ..billing_period import is_valid_billing_period
 from ..models import MeterReading, RouteAssignment, RouteStop
-from ..models.route import BILLING_PERIOD_RE
 from ..permissions import IsPlumberOrAdministrator, is_admin
 from ..schema import (
     FORBIDDEN,
@@ -36,6 +36,7 @@ from ..schema import (
     UNAUTHORIZED,
 )
 from ..serializers.worklist import WorklistAssignmentSerializer
+from ..services.reading_evaluation import bulk_previous_approved_readings
 
 WORKLIST_ASSIGNMENT_EXAMPLE = OpenApiExample(
     "Route Assignment with ordered active stops",
@@ -137,11 +138,17 @@ def _build_entries(assignments):
                 account_ids.add(stop.account_id)
         if not account_ids:
             continue
-        readings = MeterReading.objects.filter(
-            account_id__in=account_ids, billing_period=period
-        ).select_related("account", "meter")
+        readings = (
+            MeterReading.objects.filter(account_id__in=account_ids, billing_period=period)
+            .select_related("account", "meter")
+            .order_by("created_at", "pk")
+        )
         for reading in readings:
-            current_by_account_period[(reading.account_id, period)] = reading
+            key = (reading.account_id, period)
+            existing = current_by_account_period.get(key)
+            # Prefer any active (non-rejected) reading over a rejected one.
+            if existing is None or existing.status == MeterReading.Status.REJECTED:
+                current_by_account_period[key] = reading
 
     prev_by_account_meter_period = {}
     for period, grouped in by_period.items():
@@ -149,18 +156,9 @@ def _build_entries(assignments):
         for assignment in grouped:
             for stop in getattr(assignment.route, "active_ordered_stops", []):
                 period_account_ids.add(stop.account_id)
-        if not period_account_ids:
-            prev_by_account_meter_period[period] = {}
-            continue
-        approved = MeterReading.objects.filter(
-            account_id__in=period_account_ids,
-            status=MeterReading.Status.APPROVED,
-            billing_period__lt=period,
-        ).order_by("reading_date", "billing_period")
-        per_period = {}
-        for reading in approved:
-            per_period[(reading.account_id, reading.meter_id)] = reading
-        prev_by_account_meter_period[period] = per_period
+        prev_by_account_meter_period[period] = bulk_previous_approved_readings(
+            period_account_ids, period
+        )
 
     entries = []
     for assignment in assignments:
@@ -189,7 +187,7 @@ def _build_entries(assignments):
                 prev = prev_by_account_meter_period.get(assignment.billing_period, {}).get(
                     (stop.account_id, stop.meter_id)
                 )
-                previous = prev.current_reading if prev else stop.meter.initial_reading
+                previous = prev if prev is not None else stop.meter.initial_reading
                 reading_id = None
                 current_reading = None
                 consumption = None
@@ -212,7 +210,9 @@ def _build_entries(assignments):
                     "meter_initial_reading": meter.initial_reading,
                     "meter_is_active": meter.is_active,
                     "is_writable": (
-                        account.status == "active" and meter.is_active and current is None
+                        account.status == "active"
+                        and meter.is_active
+                        and (current is None or current.status == MeterReading.Status.REJECTED)
                     ),
                     "previous_reading": previous,
                     "reading_state": reading_state,
@@ -253,7 +253,7 @@ def _filtered_assignments(request):
     Returns (queryset, error_response).
     """
     period = request.query_params.get("billing_period")
-    if period is not None and not BILLING_PERIOD_RE.match(period):
+    if period is not None and not is_valid_billing_period(period):
         return None, _error(f"Invalid billing period format '{period}'. Expected YYYY-MM.")
 
     requested_status = request.query_params.get("status")
@@ -383,7 +383,7 @@ def plumber_worklist_view(request):
 def plumber_worklist_detail_view(request, assignment_id):
     """Retrieve a single assignment worklist; foreign assignments are 404."""
     period = request.query_params.get("billing_period")
-    if period is not None and not BILLING_PERIOD_RE.match(period):
+    if period is not None and not is_valid_billing_period(period):
         return _error(f"Invalid billing period format '{period}'. Expected YYYY-MM.")
 
     try:

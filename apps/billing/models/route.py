@@ -5,10 +5,9 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 
+from ..billing_period import BILLING_PERIOD_RE
 from .account import WaterAccount
 from .meter import Meter
-
-BILLING_PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
 class RouteQuerySet(models.QuerySet):

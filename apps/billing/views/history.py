@@ -31,8 +31,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from ..billing_period import is_valid_billing_period
 from ..models import MeterReading
-from ..models.route import BILLING_PERIOD_RE
 from ..permissions import IsReadingHistoryReader, is_supervisor_or_admin
 from ..schema import (
     CONFLICT,
@@ -146,7 +146,9 @@ def _reading_to_dict(reading):
         "meter_condition": reading.meter_condition,
         "route_stop_id": reading.route_stop_id,
         "remarks": reading.remarks,
-        "rejection_reason": reading.rejection_reason,
+        "rejection_reason": (
+            reading.rejection_reason if reading.status == MeterReading.Status.REJECTED else ""
+        ),
         "client_submission_id": reading.client_submission_id,
         "is_billable": reading.is_billable,
         "has_image": has_image,
@@ -168,7 +170,7 @@ def _filtered_history(request):
     Returns (queryset, error_response).
     """
     period = request.query_params.get("billing_period")
-    if period is not None and not BILLING_PERIOD_RE.match(period):
+    if period is not None and not is_valid_billing_period(period):
         return None, _error(f"Invalid billing period format '{period}'. Expected YYYY-MM.")
 
     review_status = request.query_params.get("status")

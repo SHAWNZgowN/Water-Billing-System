@@ -52,14 +52,11 @@ class ReadingReviewService:
         reading.status = MeterReading.Status.APPROVED
         reading.reviewed_by = supervisor
         reading.reviewed_at = timezone.now()
-        if notes:
-            reading.rejection_reason = notes
         reading.save(
             update_fields=[
                 "status",
                 "reviewed_by",
                 "reviewed_at",
-                "rejection_reason",
                 "updated_at",
             ]
         )
@@ -104,13 +101,11 @@ class ReadingReviewService:
         reading.status = MeterReading.Status.HELD
         reading.reviewed_by = supervisor
         reading.reviewed_at = timezone.now()
-        reading.rejection_reason = reason
         reading.save(
             update_fields=[
                 "status",
                 "reviewed_by",
                 "reviewed_at",
-                "rejection_reason",
                 "updated_at",
             ]
         )

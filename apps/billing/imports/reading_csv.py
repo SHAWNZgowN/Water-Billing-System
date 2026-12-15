@@ -17,16 +17,39 @@ REQUIRED_HEADERS = {
 }
 
 
-def read_content_bytes(file) -> bytes:
-    """Extract bytes from supported uploaded-file representations."""
+def read_content_bytes(file, max_size: Optional[int] = None) -> bytes:
+    """Extract bytes from supported uploaded-file representations.
+
+    When ``max_size`` is provided, enforces the limit before reading the full
+    payload into memory (checking ``file.size`` first and bounding stream reads
+    to ``max_size + 1`` bytes).
+    """
     if isinstance(file, bytes):
+        if max_size is not None and len(file) > max_size:
+            raise ValidationError(
+                f"File size ({len(file)} bytes) exceeds limit of {max_size} bytes."
+            )
         return file
     if isinstance(file, str):
-        return file.encode("utf-8")
+        encoded = file.encode("utf-8")
+        if max_size is not None and len(encoded) > max_size:
+            raise ValidationError(
+                f"File size ({len(encoded)} bytes) exceeds limit of {max_size} bytes."
+            )
+        return encoded
     if hasattr(file, "read"):
-        content = file.read()
+        reported_size = getattr(file, "size", None)
+        if max_size is not None and reported_size is not None and reported_size > max_size:
+            raise ValidationError(
+                f"File size ({reported_size} bytes) exceeds limit of {max_size} bytes."
+            )
+        content = file.read(max_size + 1) if max_size is not None else file.read()
         if isinstance(content, str):
-            return content.encode("utf-8")
+            content = content.encode("utf-8")
+        if max_size is not None and len(content) > max_size:
+            raise ValidationError(
+                f"File size ({len(content)} bytes) exceeds limit of {max_size} bytes."
+            )
         return content
     raise ValidationError("Invalid file object provided.")
 

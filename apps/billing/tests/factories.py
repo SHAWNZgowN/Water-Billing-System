@@ -143,7 +143,7 @@ class WaterAccountFactory(factory.django.DjangoModelFactory):
     classification = factory.SubFactory(AccountClassificationFactory)
     address = "123 Test Street"
     barangay = "Barangay Test"
-    status = WaterAccount.Status.PENDING
+    status = WaterAccount.Status.ACTIVE
 
 
 class MeterFactory(factory.django.DjangoModelFactory):

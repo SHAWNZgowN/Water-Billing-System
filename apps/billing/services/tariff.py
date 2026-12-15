@@ -1,9 +1,8 @@
-import calendar
-import re
 from datetime import date
 
 from django.core.exceptions import ValidationError
 
+from ..billing_period import parse_billing_period as _parse_billing_period
 from ..models import AccountClassification, Tariff
 
 
@@ -13,15 +12,7 @@ class TariffService:
     @staticmethod
     def parse_billing_period(billing_period: str) -> tuple[int, int, date, date]:
         """Validate YYYY-MM format and return year, month, period_start, period_end dates."""
-        if not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", billing_period):
-            raise ValidationError(
-                f"Invalid billing period format: '{billing_period}'. Expected YYYY-MM."
-            )
-        year, month = map(int, billing_period.split("-"))
-        _, last_day = calendar.monthrange(year, month)
-        period_start = date(year, month, 1)
-        period_end = date(year, month, last_day)
-        return year, month, period_start, period_end
+        return _parse_billing_period(billing_period)
 
     @classmethod
     def get_tariff_for_period(

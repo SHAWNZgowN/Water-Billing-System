@@ -1,11 +1,11 @@
 import os
-import re
 import uuid
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from ..billing_period import is_valid_billing_period
 from ..validators import validate_meter_reading_image
 from .account import WaterAccount
 from .meter import Meter
@@ -161,7 +161,7 @@ class MeterReading(models.Model):
     rejection_reason = models.TextField(
         blank=True,
         default="",
-        help_text="Reason for rejection or hold notes.",
+        help_text="Reason for rejection (populated only when status is rejected).",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -184,6 +184,7 @@ class MeterReading(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["account", "billing_period"],
+                condition=~models.Q(status="rejected"),
                 name="unique_reading_per_account_period",
             ),
             models.UniqueConstraint(
@@ -216,7 +217,7 @@ class MeterReading(models.Model):
         super().clean()
 
         # Validate billing_period format YYYY-MM
-        if self.billing_period and not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", self.billing_period):
+        if self.billing_period and not is_valid_billing_period(self.billing_period):
             raise ValidationError({"billing_period": "Billing period must be in YYYY-MM format."})
 
         # Validate current reading non-negative

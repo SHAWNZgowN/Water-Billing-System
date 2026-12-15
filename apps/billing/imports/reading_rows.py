@@ -6,24 +6,33 @@ boundaries, and confirmation live in
 :mod:`apps.billing.services.reading_import`.
 """
 
-import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
 from django.core.exceptions import ValidationError
 
+from ..billing_period import is_valid_billing_period
 from ..models import (
     Meter,
-    MeterReading,
     ReadingImportBatch,
     ReadingImportRow,
     WaterAccount,
 )
+from ..services.reading_evaluation import (
+    evaluate_account_meter_eligibility,
+    evaluate_consumption,
+    has_active_reading_for_period,
+    previous_approved_reading_for,
+)
 from ..validators import today_pht
 from .reading_csv import REQUIRED_HEADERS
 
-PERIOD_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+# ReadingImportRow field length limits (validated before persistence).
+MAX_ACCOUNT_NUMBER_LEN = 50
+MAX_METER_SERIAL_LEN = 50
+MAX_BILLING_PERIOD_LEN = 20
+MAX_DECIMAL_PLACES = 3
 
 # ReadingImportRow.current_reading is DecimalField(max_digits=10, decimal_places=3).
 # Overshooting it writes a row SQLite accepts but cannot convert back, so every
@@ -60,8 +69,24 @@ def validate_field_formats(
     """
     errors = [message for field, message in REQUIRED_FIELD_ERRORS if not values.get(field, "")]
 
+    account_number = values.get("account_number", "")
+    if len(account_number) > MAX_ACCOUNT_NUMBER_LEN:
+        errors.append(
+            f"Account number exceeds maximum length of {MAX_ACCOUNT_NUMBER_LEN} characters."
+        )
+
+    meter_serial = values.get("meter_serial_number", "")
+    if len(meter_serial) > MAX_METER_SERIAL_LEN:
+        errors.append(
+            f"Meter serial number exceeds maximum length of {MAX_METER_SERIAL_LEN} characters."
+        )
+
     period = values.get("billing_period", "")
-    if period and not PERIOD_PATTERN.match(period):
+    if len(period) > MAX_BILLING_PERIOD_LEN:
+        errors.append(
+            f"Billing period exceeds maximum length of {MAX_BILLING_PERIOD_LEN} characters."
+        )
+    elif period and not is_valid_billing_period(period):
         errors.append(f"Invalid billing period format '{period}'. Expected YYYY-MM.")
 
     parsed_date = None
@@ -92,6 +117,14 @@ def validate_field_formats(
         elif candidate > MAX_CURRENT_READING:
             errors.append(
                 f"Current reading '{raw_current}' exceeds the maximum of {MAX_CURRENT_READING}."
+            )
+        elif (
+            isinstance(candidate.as_tuple().exponent, int)
+            and candidate.as_tuple().exponent < -MAX_DECIMAL_PLACES
+        ):
+            errors.append(
+                f"Current reading '{raw_current}' cannot have more than "
+                f"{MAX_DECIMAL_PLACES} decimal places."
             )
         else:
             parsed_current = candidate
@@ -124,27 +157,19 @@ def resolve_meter(
         return None, [f"Meter '{meter_serial_number}' not found."]
 
     errors = []
-    if not meter.is_active:
+    if account is not None:
+        eligibility = evaluate_account_meter_eligibility(account, meter)
+        errors.extend(eligibility.values())
+    elif not meter.is_active:
         errors.append(f"Meter '{meter_serial_number}' is inactive.")
-    if account and meter.account_id != account.id:
-        errors.append(
-            f"Meter '{meter_serial_number}' does not belong to account '{account.account_number}'."
-        )
     return meter, errors
 
 
-def previous_reading_for(account: WaterAccount, meter: Meter) -> Decimal:
-    """Latest approved reading for the pair, else the meter's initial reading."""
-    prev_approved = (
-        MeterReading.objects.filter(
-            account=account,
-            meter=meter,
-            status=MeterReading.Status.APPROVED,
-        )
-        .order_by("-reading_date", "-billing_period")
-        .first()
+def previous_reading_for(account: WaterAccount, meter: Meter, billing_period: str) -> Decimal:
+    """Latest approved reading strictly before billing_period, else the meter's initial reading."""
+    return previous_approved_reading_for(
+        account.id, meter.id, billing_period, meter.initial_reading
     )
-    return prev_approved.current_reading if prev_approved else meter.initial_reading
 
 
 def build_import_row(
@@ -186,13 +211,13 @@ def build_import_row(
     meter, meter_errors = resolve_meter(meter_serial_number, account)
     if account_error:
         errors.append(account_error)
+    elif account is not None and meter is None and account.status != WaterAccount.Status.ACTIVE:
+        errors.append(
+            f"Account '{account.account_number}' is {account.status} and cannot accept readings."
+        )
     errors.extend(meter_errors)
 
-    if (
-        account
-        and period
-        and MeterReading.objects.filter(account=account, billing_period=period).exists()
-    ):
+    if account and period and has_active_reading_for_period(account, period):
         errors.append(
             f"Reading for account '{account_number}' and period '{period}' already exists."
         )
@@ -201,15 +226,17 @@ def build_import_row(
     consumption = None
     is_abnormal = False
     if account and meter and parsed_current is not None and not errors:
-        previous_reading = previous_reading_for(account, meter)
-        consumption = parsed_current - previous_reading
-        if consumption < Decimal("0"):
+        previous_reading = previous_reading_for(account, meter, period)
+        try:
+            consumption, is_abnormal = evaluate_consumption(
+                parsed_current, previous_reading, abnormal_threshold=abnormal_threshold
+            )
+        except ValidationError:
+            consumption = parsed_current - previous_reading
             errors.append(
                 f"Negative consumption detected: current reading ({parsed_current}) "
                 f"is less than previous reading ({previous_reading})."
             )
-        elif consumption > abnormal_threshold:
-            is_abnormal = True
 
     status = ReadingImportRow.Status.INVALID if errors else ReadingImportRow.Status.VALID
     return ReadingImportRow(
@@ -218,9 +245,9 @@ def build_import_row(
         raw_data=raw_data,
         status=status,
         error_message="; ".join(errors),
-        account_number=account_number,
-        meter_serial_number=meter_serial_number,
-        billing_period=period,
+        account_number=account_number[:MAX_ACCOUNT_NUMBER_LEN],
+        meter_serial_number=meter_serial_number[:MAX_METER_SERIAL_LEN],
+        billing_period=period[:MAX_BILLING_PERIOD_LEN],
         reading_date=parsed_date,
         current_reading=parsed_current,
         previous_reading=previous_reading,
