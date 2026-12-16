@@ -156,39 +156,26 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
 
-        approved = 0
-        skipped_abnormal = 0
-        for reading in queryset:
-            if reading.status == MeterReading.Status.APPROVED:
-                continue
-            if reading.status == MeterReading.Status.REJECTED:
-                continue
-            if reading.status == MeterReading.Status.PENDING and reading.is_abnormal:
-                skipped_abnormal += 1
-                continue
-            try:
-                ReadingReviewService.approve_reading(reading, request.user)
-                approved += 1
-            except (ValidationError, PermissionDenied) as exc:
-                self.message_user(
-                    request,
-                    f"Error approving reading #{reading.pk}: {exc}",
-                    messages.ERROR,
-                )
-            except Exception as exc:
-                logger.exception("Unexpected error approving reading #%s", reading.pk)
-                self.message_user(
-                    request,
-                    f"Unexpected error approving reading #{reading.pk}: {exc}",
-                    messages.ERROR,
-                )
+        try:
+            res = ReadingReviewService.bulk_approve_readings(queryset, request.user)
+        except (ValidationError, PermissionDenied) as exc:
+            self.message_user(request, f"Error approving readings: {exc}", messages.ERROR)
+            return
+        except Exception as exc:
+            logger.exception("Unexpected error bulk approving readings")
+            self.message_user(
+                request, f"Unexpected error approving readings: {exc}", messages.ERROR
+            )
+            return
 
-        if approved:
-            self.message_user(request, f"Approved {approved} reading(s).", messages.SUCCESS)
-        if skipped_abnormal:
+        if res.updated_count:
+            self.message_user(
+                request, f"Approved {res.updated_count} reading(s).", messages.SUCCESS
+            )
+        if res.skipped_abnormal_count:
             self.message_user(
                 request,
-                f"Skipped {skipped_abnormal} abnormal reading(s). "
+                f"Skipped {res.skipped_abnormal_count} abnormal reading(s). "
                 "Review and hold or approve with notes individually.",
                 messages.WARNING,
             )
@@ -199,32 +186,23 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
             self.message_user(request, "Permission denied.", messages.ERROR)
             return
 
-        held = 0
-        for reading in queryset:
-            if reading.status != MeterReading.Status.PENDING:
-                continue
-            try:
-                ReadingReviewService.hold_reading(
-                    reading, request.user, reason="Held from admin action."
-                )
-                held += 1
-            except (ValidationError, PermissionDenied) as exc:
-                self.message_user(
-                    request,
-                    f"Error holding reading #{reading.pk}: {exc}",
-                    messages.ERROR,
-                )
-            except Exception as exc:
-                logger.exception("Unexpected error holding reading #%s", reading.pk)
-                self.message_user(
-                    request,
-                    f"Unexpected error holding reading #{reading.pk}: {exc}",
-                    messages.ERROR,
-                )
+        try:
+            res = ReadingReviewService.bulk_hold_readings(
+                queryset, request.user, reason="Held from admin action."
+            )
+        except (ValidationError, PermissionDenied) as exc:
+            self.message_user(request, f"Error holding readings: {exc}", messages.ERROR)
+            return
+        except Exception as exc:
+            logger.exception("Unexpected error bulk holding readings")
+            self.message_user(request, f"Unexpected error holding readings: {exc}", messages.ERROR)
+            return
 
-        if held:
+        if res.updated_count:
             self.message_user(
-                request, f"Held {held} reading(s) for verification.", messages.SUCCESS
+                request,
+                f"Held {res.updated_count} reading(s) for verification.",
+                messages.SUCCESS,
             )
 
     @admin.action(description="Reject selected readings (requires reason)")
@@ -237,31 +215,20 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
             form = RejectReadingsForm(request.POST)
             if form.is_valid():
                 reason = form.cleaned_data["reason"]
-                rejected = 0
-                for reading in queryset:
-                    if reading.status in (
-                        MeterReading.Status.PENDING,
-                        MeterReading.Status.HELD,
-                    ):
-                        try:
-                            ReadingReviewService.reject_reading(
-                                reading, request.user, reason=reason
-                            )
-                            rejected += 1
-                        except (ValidationError, PermissionDenied) as exc:
-                            self.message_user(
-                                request,
-                                f"Error rejecting reading #{reading.pk}: {exc}",
-                                messages.ERROR,
-                            )
-                        except Exception as exc:
-                            logger.exception("Unexpected error rejecting reading #%s", reading.pk)
-                            self.message_user(
-                                request,
-                                f"Unexpected error rejecting reading #{reading.pk}: {exc}",
-                                messages.ERROR,
-                            )
-                self.message_user(request, f"Rejected {rejected} reading(s).", messages.SUCCESS)
+                try:
+                    res = ReadingReviewService.bulk_reject_readings(
+                        queryset, request.user, reason=reason
+                    )
+                    self.message_user(
+                        request, f"Rejected {res.updated_count} reading(s).", messages.SUCCESS
+                    )
+                except (ValidationError, PermissionDenied) as exc:
+                    self.message_user(request, f"Error rejecting readings: {exc}", messages.ERROR)
+                except Exception as exc:
+                    logger.exception("Unexpected error bulk rejecting readings")
+                    self.message_user(
+                        request, f"Unexpected error rejecting readings: {exc}", messages.ERROR
+                    )
                 return HttpResponseRedirect(request.get_full_path())
         else:
             form = RejectReadingsForm()

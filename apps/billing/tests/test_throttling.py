@@ -51,7 +51,7 @@ def setup_reading_environment(db, plumber_user, other_plumber_user):
         tariff=tariff,
         tier_order=1,
         lower_bound=Decimal("0.000"),
-        upper_bound=Decimal("10.000"),
+        upper_bound=None,
         rate=Decimal("15.00"),
     )
     account = WaterAccountFactory(

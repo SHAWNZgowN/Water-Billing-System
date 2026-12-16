@@ -117,9 +117,24 @@ class Tariff(models.Model):
         self.full_clean()
         super().save(*args, **kwargs)
 
-    def validate_brackets(self):
+    def _get_ordered_brackets(self):
+        if (
+            hasattr(self, "_prefetched_objects_cache")
+            and "brackets" in self._prefetched_objects_cache
+        ):
+            return sorted(
+                self._prefetched_objects_cache["brackets"],
+                key=lambda b: (b.lower_bound, b.tier_order),
+            )
+        return list(self.brackets.order_by("lower_bound", "tier_order"))
+
+    def validate_brackets(self, brackets=None):
         """Verify that brackets form a continuous, non-overlapping progression starting at 0."""
-        brackets = list(self.brackets.order_by("lower_bound", "tier_order"))
+        if brackets is None:
+            brackets = self._get_ordered_brackets()
+        else:
+            brackets = sorted(brackets, key=lambda b: (b.lower_bound, b.tier_order))
+
         if not brackets:
             raise ValidationError(
                 f"Tariff '{self.name}' must have at least one consumption bracket."
@@ -145,14 +160,22 @@ class Tariff(models.Model):
                             f"does not match next tier starting at {next_bracket.lower_bound}."
                         )
 
-    def calculate_charges(self, consumption: Decimal) -> dict:
+        if brackets[-1].upper_bound is not None:
+            raise ValidationError(
+                "Final consumption bracket must have an unbounded upper limit (null)."
+            )
+
+    def calculate_charges(self, consumption: Decimal, brackets=None) -> dict:
         """Deterministically calculate billing charges for consumption under this tariff."""
         consumption_dec = Decimal(str(consumption)).quantize(Decimal("0.001"))
         if consumption_dec < Decimal("0.000"):
             raise ValidationError("Consumption cannot be negative.")
 
-        self.validate_brackets()
-        brackets = list(self.brackets.order_by("lower_bound", "tier_order"))
+        if brackets is None:
+            brackets = self._get_ordered_brackets()
+        else:
+            brackets = sorted(brackets, key=lambda b: (b.lower_bound, b.tier_order))
+        self.validate_brackets(brackets=brackets)
 
         total_bracket_amount = Decimal("0.00")
         breakdown = []

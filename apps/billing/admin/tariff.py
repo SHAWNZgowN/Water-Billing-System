@@ -1,13 +1,31 @@
+from django import forms
 from django.contrib import admin
 
 from ..models import Tariff, TariffBracket
 from ..permissions import AdminOnlyMixin
 
 
+class TariffBracketInlineFormSet(forms.BaseInlineFormSet):
+    """Validate bracket progression before saving so errors render cleanly in Admin."""
+
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+
+        active_brackets = [
+            form.instance
+            for form in self.forms
+            if form.cleaned_data and not form.cleaned_data.get("DELETE", False)
+        ]
+        self.instance.validate_brackets(brackets=active_brackets)
+
+
 class TariffBracketInline(admin.TabularInline):
     """Inline editor for tiered consumption brackets on a tariff."""
 
     model = TariffBracket
+    formset = TariffBracketInlineFormSet
     extra = 1
     fields = ("tier_order", "lower_bound", "upper_bound", "rate")
     ordering = ("tier_order", "lower_bound")
@@ -34,11 +52,6 @@ class TariffAdmin(AdminOnlyMixin, admin.ModelAdmin):
     @admin.display(description="Brackets")
     def bracket_count(self, obj):
         return obj.brackets.count()
-
-    def save_related(self, request, form, formsets, change):
-        super().save_related(request, form, formsets, change)
-        # Validate progression across saved brackets
-        form.instance.validate_brackets()
 
 
 @admin.register(TariffBracket)
