@@ -301,6 +301,16 @@ class MeterReading(models.Model):
                 if orig["status"] == self.Status.APPROVED and self.status != self.Status.APPROVED:
                     raise ValidationError("Approved readings cannot transition to another status.")
 
+    _STATUS_ONLY_UPDATE_FIELDS = frozenset(
+        {"status", "reviewed_by", "reviewed_at", "rejection_reason", "updated_at"}
+    )
+
     def save(self, *args, **kwargs):
-        self.full_clean()
+        update_fields = kwargs.get("update_fields")
+        if not (
+            self.pk
+            and update_fields
+            and set(update_fields).issubset(self._STATUS_ONLY_UPDATE_FIELDS)
+        ):
+            self.full_clean()
         super().save(*args, **kwargs)

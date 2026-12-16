@@ -26,25 +26,25 @@ class TariffService:
 
         _, _, period_start, period_end = cls.parse_billing_period(billing_period)
 
-        candidate_tariffs = (
+        candidate_tariffs = list(
             Tariff.objects.filter(classification=classification)
             .filter(effective_date__lte=period_end)
             .filter(Q(end_date__isnull=True) | Q(end_date__gte=period_start))
             .prefetch_related("brackets")
         )
 
-        if not candidate_tariffs.exists():
+        if not candidate_tariffs:
             raise ValidationError(
                 f"No active tariff covers billing period '{billing_period}' "
                 f"for classification '{classification.name}'."
             )
 
-        if candidate_tariffs.count() > 1:
+        if len(candidate_tariffs) > 1:
             raise ValidationError(
                 f"Multiple tariffs configured for billing period '{billing_period}' "
                 f"and classification '{classification.name}'."
             )
 
-        tariff = candidate_tariffs.first()
+        tariff = candidate_tariffs[0]
         tariff.validate_brackets()
         return tariff

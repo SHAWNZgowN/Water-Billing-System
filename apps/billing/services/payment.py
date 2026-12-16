@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional, Union
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from ..models import AuditLog, Bill, Payment, WaterAccount
 from ..permissions import is_cashier_or_admin
@@ -70,12 +70,12 @@ class PaymentService:
         except Bill.DoesNotExist as exc:
             raise ValidationError({"bill": f"Bill #{bill_id} does not exist."}) from exc
 
-        # Lock existing payments for this bill to accurately evaluate remaining balance
+        # Evaluate remaining balance under the locked Bill row
         from django.db import models as db_models
 
-        existing_paid = locked_bill.payments.select_for_update().aggregate(
-            total=db_models.Sum("amount")
-        )["total"] or Decimal("0.00")
+        existing_paid = locked_bill.payments.aggregate(total=db_models.Sum("amount"))[
+            "total"
+        ] or Decimal("0.00")
 
         remaining_balance = locked_bill.amount - existing_paid
         if dec_amount > remaining_balance:
@@ -90,14 +90,20 @@ class PaymentService:
 
         eff_payment_date = payment_date or date.today()
 
-        payment = Payment.objects.create(
-            bill=locked_bill,
-            amount=dec_amount,
-            receipt_number=receipt_str,
-            payment_date=eff_payment_date,
-            posting_user=user,
-            remarks=remarks.strip() if remarks else "",
-        )
+        try:
+            with transaction.atomic():
+                payment = Payment.objects.create(
+                    bill=locked_bill,
+                    amount=dec_amount,
+                    receipt_number=receipt_str,
+                    payment_date=eff_payment_date,
+                    posting_user=user,
+                    remarks=remarks.strip() if remarks else "",
+                )
+        except IntegrityError as exc:
+            raise ValidationError(
+                {"receipt_number": f"Payment with receipt number '{receipt_str}' already exists."}
+            ) from exc
 
         new_remaining = remaining_balance - dec_amount
         if new_remaining == Decimal("0.00"):

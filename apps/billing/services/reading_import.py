@@ -9,7 +9,7 @@ in :mod:`apps.billing.imports.reading_rows`.
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from ..imports.reading_csv import extract_row, parse_csv_content, read_content_bytes
 from ..imports.reading_csv import (
@@ -202,7 +202,14 @@ class ReadingImportService:
                 is_abnormal=is_abnormal,
                 status=MeterReading.Status.PENDING,
             )
-            reading.save()
+            try:
+                with transaction.atomic():
+                    reading.save()
+            except IntegrityError as exc:
+                raise ValidationError(
+                    f"Row #{row.row_number}: Reading for account '{account.account_number}' "
+                    f"and period '{row.billing_period}' already exists."
+                ) from exc
             created_readings.append(reading)
 
         batch.status = ReadingImportBatch.Status.CONFIRMED
