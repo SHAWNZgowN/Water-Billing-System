@@ -15,6 +15,7 @@ from typing import Optional
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db.models import OuterRef, Subquery
 
 from ..models import Meter, MeterReading, WaterAccount
 
@@ -69,32 +70,48 @@ def previous_approved_reading_for(
             status=MeterReading.Status.APPROVED,
             billing_period__lt=target_period,
         )
-        .order_by("-reading_date", "-billing_period")
+        .order_by("-reading_date", "-billing_period", "-pk")
+        .values_list("current_reading", flat=True)
         .first()
     )
-    return prev_approved.current_reading if prev_approved else initial_reading
+    return prev_approved if prev_approved is not None else initial_reading
 
 
 def bulk_previous_approved_readings(
     account_ids: Iterable[int],
     target_period: str,
+    meter_ids: Optional[Iterable[int]] = None,
 ) -> dict[tuple[int, int], Decimal]:
-    """Bulk-fetch latest approved readings strictly before target_period.
+    """Bulk-fetch latest approved reading strictly before target_period per meter.
 
-    Returns ``{(account_id, meter_id): current_reading}`` in a single query.
+    Returns ``{(account_id, meter_id): current_reading}`` in a single bounded
+    database query rather than loading all historical readings into Python.
     """
     ids = set(account_ids)
     if not ids:
         return {}
-    approved = MeterReading.objects.filter(
-        account_id__in=ids,
-        status=MeterReading.Status.APPROVED,
-        billing_period__lt=target_period,
-    ).order_by("reading_date", "billing_period")
-    result: dict[tuple[int, int], Decimal] = {}
-    for reading in approved:
-        result[(reading.account_id, reading.meter_id)] = reading.current_reading
-    return result
+    meters = Meter.objects.filter(account_id__in=ids)
+    if meter_ids is not None:
+        m_ids = set(meter_ids)
+        if not m_ids:
+            return {}
+        meters = meters.filter(pk__in=m_ids)
+    latest_prior = (
+        MeterReading.objects.filter(
+            account_id=OuterRef("account_id"),
+            meter_id=OuterRef("pk"),
+            status=MeterReading.Status.APPROVED,
+            billing_period__lt=target_period,
+        )
+        .order_by("-reading_date", "-billing_period", "-pk")
+        .values("current_reading")[:1]
+    )
+    rows = meters.annotate(_prev_reading=Subquery(latest_prior)).values_list(
+        "account_id", "pk", "_prev_reading"
+    )
+    return {
+        (account_id, meter_id): prev for account_id, meter_id, prev in rows if prev is not None
+    }
 
 
 def evaluate_consumption(

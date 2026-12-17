@@ -3,7 +3,7 @@ import logging
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseBadRequest, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.html import format_html
@@ -116,12 +116,16 @@ class PaymentAdmin(CashierOrAdminMixin, admin.ModelAdmin):
         date_to = request.GET.get("date_to")
         cashier = request.GET.get("cashier") or request.GET.get("posting_user")
 
-        return ExportService.export_payments_to_csv(
-            payment_date=payment_date,
-            date_from=date_from,
-            date_to=date_to,
-            cashier=cashier,
-        )
+        try:
+            return ExportService.export_payments_to_csv(
+                payment_date=payment_date,
+                date_from=date_from,
+                date_to=date_to,
+                cashier=cashier,
+            )
+        except ValidationError as exc:
+            detail = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
+            return HttpResponseBadRequest(detail)
 
     @admin.action(description="Export selected payments to CSV")
     def export_selected_payments_csv(self, request, queryset):

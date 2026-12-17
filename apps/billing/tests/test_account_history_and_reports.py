@@ -385,14 +385,14 @@ class TestCSVExports:
         res_period = ExportService.export_bills_to_csv(billing_period="2026-01")
         assert res_period.status_code == 200
         assert res_period["Content-Type"] == "text/csv; charset=utf-8"
-        content_period = res_period.content.decode("utf-8")
+        content_period = res_period.getvalue().decode("utf-8")
         assert b1.bill_number in content_period
         assert b3.bill_number in content_period
         assert b2.bill_number not in content_period
 
         # Filter by classification
         res_class = ExportService.export_bills_to_csv(classification=class_a)
-        content_class = res_class.content.decode("utf-8")
+        content_class = res_class.getvalue().decode("utf-8")
         assert b1.bill_number in content_class
         assert b2.bill_number in content_class
         assert b3.bill_number not in content_class
@@ -401,7 +401,7 @@ class TestCSVExports:
         res_both = ExportService.export_bills_to_csv(
             billing_period="2026-01", classification=class_b
         )
-        content_both = res_both.content.decode("utf-8")
+        content_both = res_both.getvalue().decode("utf-8")
         assert b3.bill_number in content_both
         assert b1.bill_number not in content_both
         assert b2.bill_number not in content_both
@@ -416,7 +416,7 @@ class TestCSVExports:
         response = client.get(f"{url}?billing_period=2026-03")
         assert response.status_code == 200
         assert response["Content-Type"] == "text/csv; charset=utf-8"
-        assert b.bill_number.encode() in response.content
+        assert b.bill_number.encode() in response.getvalue()
 
     def test_payments_export_filtered_by_date_and_cashier(self):
         cashier1 = CashierUserFactory(username="cashier_ana")
@@ -438,14 +438,14 @@ class TestCSVExports:
 
         # Filter by date
         res_date = ExportService.export_payments_to_csv(payment_date=date(2026, 3, 1))
-        content_date = res_date.content.decode("utf-8")
+        content_date = res_date.getvalue().decode("utf-8")
         assert p1.receipt_number in content_date
         assert p3.receipt_number in content_date
         assert p2.receipt_number not in content_date
 
         # Filter by cashier
         res_cashier = ExportService.export_payments_to_csv(cashier=cashier2)
-        content_cashier = res_cashier.content.decode("utf-8")
+        content_cashier = res_cashier.getvalue().decode("utf-8")
         assert p3.receipt_number in content_cashier
         assert p1.receipt_number not in content_cashier
 
@@ -457,7 +457,7 @@ class TestCSVExports:
         url = reverse("admin:billing_payment_export_csv")
         response = client.get(url)
         assert response.status_code == 200
-        assert p.receipt_number.encode() in response.content
+        assert p.receipt_number.encode() in response.getvalue()
 
     def test_outstanding_accounts_export(self):
         acc_with_unpaid = WaterAccountFactory(account_number="ACC-OUT-1")
@@ -474,7 +474,7 @@ class TestCSVExports:
         PaymentFactory(bill=bill_paid, amount=Decimal("200.00"))
 
         res = ExportService.export_outstanding_accounts_to_csv()
-        content = res.content.decode("utf-8")
+        content = res.getvalue().decode("utf-8")
         assert "ACC-OUT-1" in content
         assert "ACC-PAID-2" not in content
 
@@ -490,7 +490,7 @@ class TestCSVExports:
         url = reverse("admin:billing_wateraccount_export_outstanding")
         response = client.get(url)
         assert response.status_code == 200
-        assert b"ACC-OUT-ADMIN" in response.content
+        assert b"ACC-OUT-ADMIN" in response.getvalue()
 
     def test_batch_import_results_invalid_and_abnormal_export(self, client):
         staff = SupervisorUserFactory()
@@ -525,7 +525,7 @@ class TestCSVExports:
             reverse("admin:billing_readingimportbatch_export_csv", args=[batch.pk])
         )
         assert res_all.status_code == 200
-        content_all = res_all.content.decode("utf-8")
+        content_all = res_all.getvalue().decode("utf-8")
         assert "ACC-V-01" in content_all
         assert "ACC-INV-02" in content_all
         assert "ACC-ABN-03" in content_all
@@ -535,7 +535,7 @@ class TestCSVExports:
             reverse("admin:billing_readingimportbatch_export_invalid", args=[batch.pk])
         )
         assert res_inv.status_code == 200
-        content_inv = res_inv.content.decode("utf-8")
+        content_inv = res_inv.getvalue().decode("utf-8")
         assert "ACC-INV-02" in content_inv
         assert "Meter serial does not match account" in content_inv
         assert "ACC-V-01" not in content_inv
@@ -545,7 +545,7 @@ class TestCSVExports:
             reverse("admin:billing_readingimportbatch_export_abnormal", args=[batch.pk])
         )
         assert res_abn.status_code == 200
-        content_abn = res_abn.content.decode("utf-8")
+        content_abn = res_abn.getvalue().decode("utf-8")
         assert "ACC-ABN-03" in content_abn
         assert "ACC-V-01" not in content_abn
 
@@ -565,7 +565,7 @@ class TestCSVExports:
             f"{reverse('admin:billing_meterreading_export_abnormal')}?billing_period=2026-04"
         )
         assert res.status_code == 200
-        content = res.content.decode("utf-8")
+        content = res.getvalue().decode("utf-8")
         assert r_abnormal.account.account_number in content
         assert r_normal.account.account_number not in content
 

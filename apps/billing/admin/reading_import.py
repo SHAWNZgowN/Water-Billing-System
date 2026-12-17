@@ -1,5 +1,6 @@
 import logging
 
+from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect
@@ -15,10 +16,23 @@ from ..services import ReadingImportService
 logger = logging.getLogger(__name__)
 
 
+class BoundedReadingImportRowFormSet(forms.BaseInlineFormSet):
+    """Bound inline preview rows so large CSV batches do not overload the Admin page."""
+
+    max_inline_rows = 100
+
+    def get_queryset(self):
+        if not hasattr(self, "_queryset"):
+            qs = super().get_queryset()
+            self._queryset = qs[: self.max_inline_rows]
+        return self._queryset
+
+
 class ReadingImportRowInline(admin.TabularInline):
-    """Inline view of rows within a ReadingImportBatch."""
+    """Inline view of rows within a ReadingImportBatch (capped to first 100 rows)."""
 
     model = ReadingImportRow
+    formset = BoundedReadingImportRowFormSet
     extra = 0
     can_delete = False
     fields = (
@@ -46,6 +60,9 @@ class ReadingImportRowInline(admin.TabularInline):
         "error_message",
     )
 
+    def has_view_permission(self, request, obj=None):
+        return is_supervisor_or_admin(request.user)
+
     def has_add_permission(self, request, obj=None):
         return False
 
@@ -65,6 +82,7 @@ class ReadingImportBatchAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "error_rows_count",
     )
     list_filter = ("status", "uploaded_at")
+    list_select_related = ("uploader",)
     search_fields = ("original_filename", "uploader__username", "notes")
     readonly_fields = (
         "original_filename",

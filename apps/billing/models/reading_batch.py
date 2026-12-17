@@ -40,7 +40,6 @@ class ReadingImportBatch(models.Model):
         max_length=20,
         choices=Status.choices,
         default=Status.PREVIEWED,
-        db_index=True,
     )
     total_rows = models.PositiveIntegerField(default=0)
     valid_rows_count = models.PositiveIntegerField(default=0)

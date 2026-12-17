@@ -51,14 +51,14 @@ class WaterAccountService:
         return cls.update_status(account, WaterAccount.Status.CLOSED)
 
     @staticmethod
-    def search_accounts(query: str):
+    def search_accounts(query: str, limit: int = 50):
         """Locate accounts by account number, customer name, meter serial, or address."""
         if not query or not str(query).strip():
             return WaterAccount.objects.none()
         clean_q = str(query).strip()
         from django.db.models import Q
 
-        return (
+        qs = (
             WaterAccount.objects.select_related("customer", "classification")
             .with_balances()
             .filter(
@@ -72,6 +72,7 @@ class WaterAccountService:
             .distinct()
             .order_by("account_number")
         )
+        return qs[:limit] if limit is not None else qs
 
     @staticmethod
     def get_account_history_data(account_or_pk) -> dict:

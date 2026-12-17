@@ -2,7 +2,7 @@ import logging
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseBadRequest, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.html import format_html
@@ -74,6 +74,9 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
     ordering = ("-billing_period", "account__account_number")
     date_hierarchy = "created_at"
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).with_balance()
+
     def has_add_permission(self, request):
         return False
 
@@ -142,10 +145,14 @@ class BillAdmin(BillingClerkOrAdminMixin, admin.ModelAdmin):
         classification = request.GET.get("classification") or request.GET.get(
             "account__classification"
         )
-        return ExportService.export_bills_to_csv(
-            billing_period=billing_period,
-            classification=classification,
-        )
+        try:
+            return ExportService.export_bills_to_csv(
+                billing_period=billing_period,
+                classification=classification,
+            )
+        except ValidationError as exc:
+            detail = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
+            return HttpResponseBadRequest(detail)
 
     @admin.action(description="Export selected bills to CSV")
     def export_selected_bills_csv(self, request, queryset):

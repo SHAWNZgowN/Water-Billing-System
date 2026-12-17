@@ -67,7 +67,6 @@ class Bill(models.Model):
     bill_number = models.CharField(
         max_length=50,
         unique=True,
-        db_index=True,
         help_text="Unique human-readable bill invoice identifier.",
     )
     account = models.ForeignKey(
@@ -89,7 +88,6 @@ class Bill(models.Model):
     )
     billing_period = models.CharField(
         max_length=7,
-        db_index=True,
         help_text="Billing period in YYYY-MM format.",
     )
     current_reading = models.DecimalField(
@@ -125,11 +123,10 @@ class Bill(models.Model):
         max_length=20,
         choices=PaymentStatus.choices,
         default=PaymentStatus.UNPAID,
-        db_index=True,
     )
     issue_date = models.DateField(auto_now_add=True)
     due_date = models.DateField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     objects = BillQuerySet.as_manager()
@@ -140,8 +137,8 @@ class Bill(models.Model):
         verbose_name = "Bill"
         verbose_name_plural = "Bills"
         indexes = [
-            models.Index(fields=["billing_period"]),
-            models.Index(fields=["account", "billing_period"]),
+            models.Index(fields=["account", "payment_status", "billing_period"]),
+            models.Index(fields=["billing_period", "payment_status"]),
             models.Index(fields=["payment_status"]),
             models.Index(fields=["-created_at"]),
         ]

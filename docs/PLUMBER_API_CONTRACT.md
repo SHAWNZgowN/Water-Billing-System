@@ -277,9 +277,12 @@ visit order. The worklist never exposes another reader's assignment.
 | `billing_period` | All callers | Exact Billing Period in `YYYY-MM` format. Invalid values return `400`. |
 | `reader_id` | Administrators only | Filter by Meter Reader user ID. Ignored for Plumbers. |
 | `status` | Administrators only | `active`, `completed`, or `cancelled`. Administrators default to `active`; invalid values return `400`. For Plumbers, valid values do not change the result (they always receive active assignments), but invalid values still return `400`. |
+| `limit` | All callers | Optional page size (`1`–`200`, default `50`). Invalid values return `400`. |
+| `offset` | All callers | Optional zero-based pagination offset (default `0`). Invalid values return `400`. |
 
 Assignments are ordered by newest Billing Period first, then Route name.
-There is no pagination in V1; the response is a JSON array.
+Responses remain a v1-compatible JSON array bounded by `limit`/`offset`, with
+`X-Total-Count`, `X-Limit`, and `X-Offset` response headers.
 
 ```json
 [
@@ -776,10 +779,14 @@ server outcome of queued submissions, not to recompute billing values.
 | `billing_period` | All callers | Exact Billing Period in `YYYY-MM` format. Invalid values return `400`. |
 | `status` | All callers | Exact Reading Review Status: `pending`, `held`, `approved`, or `rejected`. Invalid values return `400`. |
 | `reader_id` | Supervisors and Administrators | Filter by submitting Meter Reader user ID. Ignored for Meter Readers. |
+| `limit` | All callers | Optional page size (`1`–`200`, default `100`). Invalid values return `400`. |
+| `offset` | All callers | Optional zero-based pagination offset (default `0`). Invalid values return `400`. |
 
 Filters combine with AND. A valid filter that matches nothing returns an empty
-JSON array `[]`, not `404`. There is no pagination in V1. Results are ordered by
-newest `reading_date` first, then Water Account number.
+JSON array `[]`, not `404`. Responses remain a v1-compatible JSON array bounded
+by `limit`/`offset`, with `X-Total-Count`, `X-Limit`, and `X-Offset` response
+headers. Results are ordered by newest `reading_date` first, then Water Account
+number.
 
 ### Visibility rules
 

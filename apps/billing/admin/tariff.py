@@ -1,5 +1,6 @@
 from django import forms
 from django.contrib import admin
+from django.db.models import Count
 
 from ..models import Tariff, TariffBracket
 from ..permissions import AdminOnlyMixin
@@ -49,8 +50,13 @@ class TariffAdmin(AdminOnlyMixin, admin.ModelAdmin):
     list_select_related = ("classification",)
     inlines = [TariffBracketInline]
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_bracket_count=Count("brackets"))
+
     @admin.display(description="Brackets")
     def bracket_count(self, obj):
+        if hasattr(obj, "_bracket_count"):
+            return obj._bracket_count
         return obj.brackets.count()
 
 

@@ -48,6 +48,19 @@ paths:
       operationId: payments_list
       description: 'REST API ViewSet for utility bill payments (immutable: list, retrieve,
         create only).'
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
       tags:
       - payments
       security:
@@ -57,9 +70,7 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Payment'
+                $ref: '#/components/schemas/PaginatedPaymentList'
           description: ''
     post:
       operationId: payments_create
@@ -120,7 +131,9 @@ paths:
         their own readings and ``reader_id`` is ignored. Supervisors and Administrators
         see all readings read-only for support and audit and may filter by ``reader_id``.
         Filter by ``billing_period`` or ``status``; no match returns an empty JSON
-        array. Cashiers, Billing Clerks, and other staff roles receive 403; anonymous
+        array. Supports optional ``limit`` and ``offset`` pagination while returning
+        a v1-compatible JSON array with ``X-Total-Count``, ``X-Limit``, and ``X-Offset``
+        headers. Cashiers, Billing Clerks, and other staff roles receive 403; anonymous
         callers receive 401.
       parameters:
       - in: query
@@ -129,6 +142,17 @@ paths:
           type: string
         description: Exact Billing Period filter in YYYY-MM format. Invalid values
           return 400; a valid period with no readings returns an empty array.
+      - in: query
+        name: limit
+        schema:
+          type: integer
+        description: Maximum number of readings to return (1-200, default 100). Total
+          count is returned in X-Total-Count.
+      - in: query
+        name: offset
+        schema:
+          type: integer
+        description: Zero-based pagination offset (default 0).
       - in: query
         name: reader_id
         schema:
@@ -176,7 +200,8 @@ paths:
                     image_url: /api/v1/plumber/readings/555/image/
                   summary: Submitted reading with review outcome
           description: The caller's visible readings, newest reading date first then
-            Water Account. No pagination in V1; no matches returns ``[]``.
+            Water Account. Bounded by optional limit/offset with X-Total-Count header;
+            no matches returns ``[]``.
         '400':
           content:
             application/json:
@@ -906,13 +931,27 @@ paths:
         state. Route Stops are ordered by ascending ``sequence``. Meter Readers see
         only their own assignments; ``reader_id`` and ``status`` are ignored for them.
         Administrators see active assignments by default and may filter by ``reader_id``,
-        ``billing_period``, and ``status``. Supervisors and other roles receive 403.
+        ``billing_period``, and ``status``. Supports optional ``limit`` and ``offset``
+        pagination while returning a v1-compatible JSON array with ``X-Total-Count``,
+        ``X-Limit``, and ``X-Offset`` headers. Supervisors and other roles receive
+        403.
       parameters:
       - in: query
         name: billing_period
         schema:
           type: string
         description: Filter by Billing Period in YYYY-MM format.
+      - in: query
+        name: limit
+        schema:
+          type: integer
+        description: Maximum number of assignments to return (1-200, default 50).
+          Total count is returned in X-Total-Count.
+      - in: query
+        name: offset
+        schema:
+          type: integer
+        description: Zero-based pagination offset (default 0).
       - in: query
         name: reader_id
         schema:
@@ -1438,6 +1477,29 @@ components:
         * `inaccessible` - inaccessible
         * `suspected_tampering` - suspected_tampering
         * `other` - other
+    PaginatedPaymentList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
     Payment:
       type: object
       properties:

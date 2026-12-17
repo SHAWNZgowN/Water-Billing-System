@@ -64,8 +64,9 @@ class AuditLog(models.Model):
         verbose_name = "Audit Log"
         verbose_name_plural = "Audit Logs"
         indexes = [
-            models.Index(fields=["target_type", "target_id"]),
+            models.Index(fields=["target_type", "target_id", "-timestamp"]),
             models.Index(fields=["actor", "-timestamp"]),
+            models.Index(fields=["action", "-timestamp"]),
         ]
 
     def __str__(self):

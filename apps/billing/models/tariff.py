@@ -21,6 +21,11 @@ class TariffQuerySet(models.QuerySet):
         )
 
 
+class TariffManager(models.Manager.from_queryset(TariffQuerySet)):
+    def get_queryset(self):
+        return super().get_queryset().select_related("classification")
+
+
 class Tariff(models.Model):
     """Versioned tariff definition for an AccountClassification with effective dates."""
 
@@ -35,7 +40,6 @@ class Tariff(models.Model):
         help_text="Descriptive tariff name or version label (e.g. 'Residential 2026-Q1').",
     )
     effective_date = models.DateField(
-        db_index=True,
         help_text="Start date when this tariff version becomes effective.",
     )
     end_date = models.DateField(
@@ -55,7 +59,7 @@ class Tariff(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    objects = TariffQuerySet.as_manager()
+    objects = TariffManager()
 
     class Meta:
         db_table = "tariff"
