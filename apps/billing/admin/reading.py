@@ -3,7 +3,7 @@ import logging
 from django.contrib import admin, messages
 from django.contrib.admin import helpers
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseBadRequest, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.html import format_html
@@ -54,6 +54,8 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "account",
         "account__customer",
         "meter",
+        "meter__account",
+        "meter__account__customer",
         "submitting_user",
         "reviewed_by",
         "batch",
@@ -140,7 +142,11 @@ class MeterReadingAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
             raise PermissionDenied("Only office staff members can export abnormal readings.")
 
         billing_period = request.GET.get("billing_period")
-        return ExportService.export_abnormal_readings_to_csv(billing_period=billing_period)
+        try:
+            return ExportService.export_abnormal_readings_to_csv(billing_period=billing_period)
+        except ValidationError as exc:
+            detail = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
+            return HttpResponseBadRequest(detail)
 
     @admin.action(description="Export abnormal readings to CSV")
     def export_abnormal_readings_csv(self, request, queryset):

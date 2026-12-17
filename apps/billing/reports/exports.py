@@ -1,10 +1,14 @@
 import csv
-from datetime import datetime
+import re
+from datetime import date, datetime
 from typing import Any, Iterable, Optional
 
+from django.core.exceptions import ValidationError
 from django.db.models import QuerySet
-from django.http import HttpResponse
+from django.http import StreamingHttpResponse
+from django.utils.dateparse import parse_date
 
+from ..billing_period import is_valid_billing_period
 from ..models import (
     Bill,
     MeterReading,
@@ -14,44 +18,97 @@ from ..models import (
     WaterAccount,
 )
 
+_FORMULA_TRIGGERS = ("=", "+", "-", "@")
+_LEADING_CONTROL = ("\t", "\r", "\n")
+
+
+class _Echo:
+    """Minimal file-like buffer for streaming csv.writer rows."""
+
+    def write(self, value: str) -> str:
+        return value
+
 
 class ExportService:
     """Service layer for operational CSV reporting and data exports."""
 
     @staticmethod
-    def sanitize_csv_cell(value: Any) -> Any:
-        """Prevent CSV formula injection by quoting unsafe leading characters.
+    def sanitize_filename(filename: str) -> str:
+        """Sanitize a Content-Disposition filename against header/parameter injection."""
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(filename or "")).strip("._")
+        if not safe:
+            return "export.csv"
+        if not safe.lower().endswith(".csv"):
+            return f"{safe}.csv"
+        return safe
 
-        Values starting with '=', '+', '-', '@', tab, or carriage return could trigger
-        formula execution in spreadsheet software.
-        """
+    @staticmethod
+    def sanitize_csv_cell(value: Any) -> str:
+        """Prevent CSV formula injection including leading whitespace/newlines before triggers."""
         if value is None:
             return ""
         str_val = str(value)
-        if str_val and str_val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        stripped = str_val.lstrip()
+        if (str_val and str_val[0] in _LEADING_CONTROL) or (
+            stripped and stripped[0] in _FORMULA_TRIGGERS
+        ):
             return f"'{str_val}"
         return str_val
+
+    @staticmethod
+    def _validate_billing_period(billing_period: Optional[str]) -> Optional[str]:
+        if billing_period is None or billing_period == "":
+            return None
+        period_str = str(billing_period)
+        if not is_valid_billing_period(period_str):
+            raise ValidationError(
+                f"Invalid billing period format '{period_str}'. Expected YYYY-MM."
+            )
+        return period_str
+
+    @staticmethod
+    def _validate_date(value: Any, field_name: str) -> Optional[date]:
+        if value is None or value == "":
+            return None
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        if isinstance(value, str):
+            try:
+                parsed = parse_date(value)
+            except ValueError as exc:
+                raise ValidationError(
+                    f"Invalid {field_name} '{value}'. Expected YYYY-MM-DD."
+                ) from exc
+            if parsed is None:
+                raise ValidationError(f"Invalid {field_name} '{value}'. Expected YYYY-MM-DD.")
+            return parsed
+        raise ValidationError(f"Invalid {field_name} '{value}'. Expected YYYY-MM-DD.")
 
     @classmethod
     def create_csv_response(
         cls, filename: str, headers: list[str], rows: Iterable[Iterable[Any]]
-    ) -> HttpResponse:
-        """Create a streaming-ready CSV HttpResponse with sanitized cell values."""
-        response = HttpResponse(content_type="text/csv; charset=utf-8")
-        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    ) -> StreamingHttpResponse:
+        """Create a streaming UTF-8 CSV response with sanitized headers and cells."""
+        safe_filename = cls.sanitize_filename(filename)
 
-        writer = csv.writer(response)
-        writer.writerow(headers)
-        for row in rows:
-            writer.writerow([cls.sanitize_csv_cell(cell) for cell in row])
+        def _stream():
+            writer = csv.writer(_Echo())
+            yield writer.writerow(headers)
+            for row in rows:
+                yield writer.writerow([cls.sanitize_csv_cell(cell) for cell in row])
+
+        response = StreamingHttpResponse(_stream(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{safe_filename}"'
         return response
 
     @classmethod
     def _export(cls, *, queryset, filename: str, headers: list[str], row_extractor):
-        """Generic CSV export: iterate queryset, extract rows, return CSV response."""
+        """Generic CSV export: iterate queryset, extract rows, return streaming CSV response."""
 
         def get_rows():
-            for obj in queryset.iterator():
+            for obj in queryset.iterator(chunk_size=500):
                 yield row_extractor(obj)
 
         return cls.create_csv_response(filename, headers, get_rows())
@@ -62,13 +119,15 @@ class ExportService:
         queryset: Optional[QuerySet[Bill]] = None,
         billing_period: Optional[str] = None,
         classification: Optional[Any] = None,
-    ) -> HttpResponse:
+    ) -> StreamingHttpResponse:
         """Export utility bills filtered by billing period and account classification."""
+        validated_period = cls._validate_billing_period(billing_period)
+
         if queryset is None:
             queryset = Bill.objects.all()
 
-        if billing_period:
-            queryset = queryset.for_period(billing_period)
+        if validated_period:
+            queryset = queryset.for_period(validated_period)
 
         if classification:
             queryset = queryset.for_classification(classification)
@@ -92,9 +151,9 @@ class ExportService:
             "Customer Name",
             "Classification",
             "Billing Period",
-            "Current Reading (mÂ³)",
-            "Previous Reading (mÂ³)",
-            "Consumption (mÂ³)",
+            "Current Reading (m³)",
+            "Previous Reading (m³)",
+            "Consumption (m³)",
             "Amount (PHP)",
             "Paid Amount (PHP)",
             "Remaining Balance (PHP)",
@@ -102,7 +161,7 @@ class ExportService:
             "Issue Date",
         ]
 
-        period_suffix = f"_{billing_period}" if billing_period else ""
+        period_suffix = f"_{validated_period}" if validated_period else ""
         filename = f"bills_export{period_suffix}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
         return cls._export(
             queryset=queryset,
@@ -133,19 +192,25 @@ class ExportService:
         date_from: Optional[Any] = None,
         date_to: Optional[Any] = None,
         cashier: Optional[Any] = None,
-    ) -> HttpResponse:
+    ) -> StreamingHttpResponse:
         """Export posted payments filtered by payment date and Cashier."""
+        validated_payment_date = cls._validate_date(payment_date, "payment_date")
+        validated_date_from = cls._validate_date(date_from, "date_from")
+        validated_date_to = cls._validate_date(date_to, "date_to")
+        if validated_date_from and validated_date_to and validated_date_from > validated_date_to:
+            raise ValidationError("date_from cannot be after date_to.")
+
         if queryset is None:
             queryset = Payment.objects.all()
 
-        if payment_date:
-            queryset = queryset.for_date(payment_date)
+        if validated_payment_date:
+            queryset = queryset.for_date(validated_payment_date)
 
-        if date_from:
-            queryset = queryset.filter(payment_date__gte=date_from)
+        if validated_date_from:
+            queryset = queryset.filter(payment_date__gte=validated_date_from)
 
-        if date_to:
-            queryset = queryset.filter(payment_date__lte=date_to)
+        if validated_date_to:
+            queryset = queryset.filter(payment_date__lte=validated_date_to)
 
         if cashier is not None:
             if hasattr(cashier, "pk"):
@@ -202,7 +267,7 @@ class ExportService:
         queryset: Optional[QuerySet[WaterAccount]] = None,
         classification: Optional[Any] = None,
         barangay: Optional[str] = None,
-    ) -> HttpResponse:
+    ) -> StreamingHttpResponse:
         """Export water accounts with outstanding bills or unpaid balances."""
         if queryset is None:
             queryset = WaterAccount.objects.with_outstanding_bills()
@@ -254,7 +319,7 @@ class ExportService:
                 f"{account.total_billed:.2f}",
                 f"{account.total_paid:.2f}",
                 f"{account.balance:.2f}",
-                account.get_unpaid_bills().count(),
+                account.unpaid_bills_count,
             ],
         )
 
@@ -263,7 +328,7 @@ class ExportService:
         cls,
         batch_or_batches: Any,
         status_filter: Optional[str] = None,
-    ) -> HttpResponse:
+    ) -> StreamingHttpResponse:
         """Export rows from meter reading CSV import batch(es).
 
         status_filter can be 'invalid' for error rows, 'valid' for successful rows,
@@ -298,9 +363,9 @@ class ExportService:
             "Meter Serial Number",
             "Billing Period",
             "Reading Date",
-            "Current Reading (mÂ³)",
-            "Previous Reading (mÂ³)",
-            "Consumption (mÂ³)",
+            "Current Reading (m³)",
+            "Previous Reading (m³)",
+            "Consumption (m³)",
             "Is Abnormal",
             "Status",
             "Error Message",
@@ -331,15 +396,17 @@ class ExportService:
         cls,
         queryset: Optional[QuerySet[MeterReading]] = None,
         billing_period: Optional[str] = None,
-    ) -> HttpResponse:
+    ) -> StreamingHttpResponse:
         """Export abnormal meter readings flagged for supervisor inspection."""
+        validated_period = cls._validate_billing_period(billing_period)
+
         if queryset is None:
             queryset = MeterReading.objects.filter(is_abnormal=True)
         else:
             queryset = queryset.filter(is_abnormal=True)
 
-        if billing_period:
-            queryset = queryset.filter(billing_period=billing_period)
+        if validated_period:
+            queryset = queryset.filter(billing_period=validated_period)
 
         queryset = queryset.select_related(
             "account",
@@ -355,9 +422,9 @@ class ExportService:
             "Meter Serial Number",
             "Billing Period",
             "Reading Date",
-            "Current Reading (mÂ³)",
-            "Previous Reading (mÂ³)",
-            "Consumption (mÂ³)",
+            "Current Reading (m³)",
+            "Previous Reading (m³)",
+            "Consumption (m³)",
             "Status",
             "Remarks",
             "Submitting User",
@@ -365,7 +432,10 @@ class ExportService:
             "Rejection/Hold Reason",
         ]
 
-        filename = f"abnormal_readings_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        period_suffix = f"_{validated_period}" if validated_period else ""
+        filename = (
+            f"abnormal_readings{period_suffix}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        )
         return cls._export(
             queryset=queryset,
             filename=filename,

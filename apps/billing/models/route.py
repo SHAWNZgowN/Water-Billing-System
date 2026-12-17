@@ -90,8 +90,7 @@ class RouteStop(models.Model):
         verbose_name = "Route Stop"
         verbose_name_plural = "Route Stops"
         indexes = [
-            models.Index(fields=["route", "sequence"]),
-            models.Index(fields=["account"]),
+            models.Index(fields=["route", "is_active", "sequence"]),
         ]
         constraints = [
             models.UniqueConstraint(fields=["route", "account"], name="unique_route_account_stop"),
@@ -141,9 +140,7 @@ class RouteAssignment(models.Model):
         help_text="Plumber user assigned to read this route.",
     )
     billing_period = models.CharField(max_length=7, help_text="Billing period in YYYY-MM format.")
-    status = models.CharField(
-        max_length=20, choices=Status.choices, default=Status.ACTIVE, db_index=True
-    )
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -156,8 +153,8 @@ class RouteAssignment(models.Model):
         verbose_name_plural = "Route Assignments"
         indexes = [
             models.Index(fields=["billing_period"]),
-            models.Index(fields=["reader", "billing_period"]),
-            models.Index(fields=["status"]),
+            models.Index(fields=["reader", "status", "-billing_period"]),
+            models.Index(fields=["status", "-billing_period"]),
         ]
         constraints = [
             models.UniqueConstraint(

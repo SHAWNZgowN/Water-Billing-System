@@ -120,8 +120,8 @@ REST_FRAMEWORK = {
         "user": "1000/day",
     },
     "NUM_PROXIES": int(os.environ.get("DRF_NUM_PROXIES", "0")),
-    "DEFAULT_PAGINATION_CLASS": None,
-    "PAGE_SIZE": None,
+    "DEFAULT_PAGINATION_CLASS": "apps.billing.pagination.StandardPageNumberPagination",
+    "PAGE_SIZE": 50,
 }
 
 # Generated Plumber mobile API contract. The schema is generated from the DRF

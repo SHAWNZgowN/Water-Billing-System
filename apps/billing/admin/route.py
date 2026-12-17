@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db.models import Count
 
 from ..models import Route, RouteAssignment, RouteStop
 from ..permissions import SupervisorOrAdminMixin
@@ -20,8 +21,13 @@ class RouteAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
     readonly_fields = ("created_at", "updated_at")
     inlines = [RouteStopInline]
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_stop_count=Count("stops"))
+
     @admin.display(description="Stops")
     def stop_count(self, obj):
+        if hasattr(obj, "_stop_count"):
+            return obj._stop_count
         return obj.stops.count()
 
 
@@ -34,7 +40,14 @@ class RouteStopAdmin(SupervisorOrAdminMixin, admin.ModelAdmin):
         "account__account_number",
         "meter__serial_number",
     )
-    list_select_related = ("route", "account", "meter")
+    list_select_related = (
+        "route",
+        "account",
+        "account__customer",
+        "meter",
+        "meter__account",
+        "meter__account__customer",
+    )
     ordering = ("route", "sequence")
     autocomplete_fields = ("route", "account", "meter")
 

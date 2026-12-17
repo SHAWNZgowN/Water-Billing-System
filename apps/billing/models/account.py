@@ -12,9 +12,11 @@ class WaterAccountQuerySet(models.QuerySet):
 
     def with_balances(self):
         from django.db.models import (
+            Count,
             DecimalField,
             ExpressionWrapper,
             F,
+            IntegerField,
             OuterRef,
             Subquery,
             Sum,
@@ -37,6 +39,18 @@ class WaterAccountQuerySet(models.QuerySet):
             .annotate(total=Sum("amount"))
             .values("total")
         )
+        unpaid_count_subquery = (
+            Bill.objects.filter(
+                account=OuterRef("pk"),
+                payment_status__in=[
+                    Bill.PaymentStatus.UNPAID,
+                    Bill.PaymentStatus.PARTIALLY_PAID,
+                ],
+            )
+            .values("account")
+            .annotate(cnt=Count("pk"))
+            .values("cnt")
+        )
         return self.annotate(
             _total_billed=Coalesce(
                 Subquery(
@@ -51,6 +65,10 @@ class WaterAccountQuerySet(models.QuerySet):
                     output_field=DecimalField(max_digits=12, decimal_places=2),
                 ),
                 Value(Decimal("0.00"), output_field=DecimalField(max_digits=12, decimal_places=2)),
+            ),
+            _unpaid_bills_count=Coalesce(
+                Subquery(unpaid_count_subquery, output_field=IntegerField()),
+                Value(0, output_field=IntegerField()),
             ),
         ).annotate(
             _balance=ExpressionWrapper(
@@ -122,7 +140,6 @@ class WaterAccount(models.Model):
         verbose_name_plural = "Water Accounts"
         indexes = [
             models.Index(fields=["status"]),
-            models.Index(fields=["customer"]),
         ]
 
     @property
@@ -153,13 +170,23 @@ class WaterAccount(models.Model):
             return self._balance
         return self.total_billed - self.total_paid
 
+    @property
+    def unpaid_bills_count(self) -> int:
+        if hasattr(self, "_unpaid_bills_count"):
+            return self._unpaid_bills_count
+        return self.get_unpaid_bills().count()
+
     def get_unpaid_bills(self):
         """Return unpaid or partially paid bills for this account ordered by billing period."""
         from .bill import Bill
 
-        return self.bills.filter(
-            payment_status__in=[Bill.PaymentStatus.UNPAID, Bill.PaymentStatus.PARTIALLY_PAID]
-        ).order_by("billing_period")
+        return (
+            self.bills.filter(
+                payment_status__in=[Bill.PaymentStatus.UNPAID, Bill.PaymentStatus.PARTIALLY_PAID]
+            )
+            .with_balance()
+            .order_by("billing_period")
+        )
 
     def __str__(self):
         return f"{self.account_number} - {self.customer}"

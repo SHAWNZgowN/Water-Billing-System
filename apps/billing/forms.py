@@ -101,6 +101,13 @@ class PostPaymentForm(forms.Form):
 
         if account is not None:
             qs = qs.filter(account=account)
+        elif self.is_bound and self.data.get("bill"):
+            try:
+                qs = qs.filter(pk=int(self.data["bill"]))
+            except (TypeError, ValueError):
+                qs = Bill.objects.none()
+        else:
+            qs = Bill.objects.none()
 
         self.fields["bill"].queryset = qs
         if not self.initial.get("payment_date"):

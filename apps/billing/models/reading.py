@@ -126,7 +126,6 @@ class MeterReading(models.Model):
     )
     is_abnormal = models.BooleanField(
         default=False,
-        db_index=True,
         help_text="Flagged if consumption exceeds configurable threshold.",
     )
     meter_condition = models.CharField(
@@ -147,7 +146,6 @@ class MeterReading(models.Model):
         max_length=20,
         choices=Status.choices,
         default=Status.PENDING,
-        db_index=True,
     )
     reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -174,12 +172,15 @@ class MeterReading(models.Model):
         verbose_name = "Meter Reading"
         verbose_name_plural = "Meter Readings"
         indexes = [
-            models.Index(fields=["billing_period"]),
             models.Index(fields=["status"]),
-            models.Index(fields=["is_abnormal"]),
             models.Index(fields=["account", "billing_period"]),
-            models.Index(fields=["batch"]),
-            models.Index(fields=["submitting_user", "client_submission_id"]),
+            models.Index(
+                fields=["account", "meter", "status", "-reading_date", "-billing_period"],
+                name="reading_prior_approved_idx",
+            ),
+            models.Index(fields=["submitting_user", "-reading_date"]),
+            models.Index(fields=["billing_period", "status"]),
+            models.Index(fields=["is_abnormal", "billing_period"]),
         ]
         constraints = [
             models.UniqueConstraint(

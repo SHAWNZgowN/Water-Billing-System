@@ -55,7 +55,7 @@ class WaterAccountAdmin(AdminOnlyMixin, admin.ModelAdmin):
     def unpaid_bills_link(self, obj):
         if not obj.pk:
             return "-"
-        unpaid_count = obj.get_unpaid_bills().count()
+        unpaid_count = obj.unpaid_bills_count
         if unpaid_count == 0:
             return format_html(
                 '<span style="color: #15803d; font-weight: 600;">{}</span>', "0 unpaid"

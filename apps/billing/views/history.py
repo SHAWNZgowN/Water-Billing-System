@@ -1,19 +1,8 @@
 """Meter Reader reading-history API.
 
-Read-only view of submitted readings with optional Billing Period and
-Reading Review Status filters, plus a detail view exposing Route Stop
-identity, account/meter identity, submitted values, Meter Condition, remarks,
-review status, rejection reason, client submission identity, billability, and
-a permission-checked image reference.
-
-Isolation is enforced at the queryset/API boundary: Meter Readers only ever
-see readings they submitted (foreign IDs are 404, never leaked). Supervisors
-and Administrators may inspect any reading read-only for support and audit.
-No batch synchronization endpoint is introduced: offline safety stays on the
-existing individual idempotent submission contract.
+Thin HTTP/OpenAPI adapter over ``apps.billing.queries.history``.
 """
 
-from django.urls import reverse
 from drf_spectacular.utils import (
     OpenApiExample,
     OpenApiParameter,
@@ -31,9 +20,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from ..billing_period import is_valid_billing_period
-from ..models import MeterReading
-from ..permissions import IsReadingHistoryReader, is_supervisor_or_admin
+from ..pagination import parse_limit_offset
+from ..permissions import IsReadingHistoryReader
+from ..queries.history import (
+    filter_reading_history,
+    get_reading_history_entry,
+    reading_to_dict,
+)
 from ..schema import (
     CONFLICT,
     FORBIDDEN,
@@ -119,90 +112,25 @@ def _not_found():
     return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
 
-def _base_queryset():
-    return MeterReading.objects.select_related(
-        "account", "meter", "route_stop", "route_stop__route", "submitting_user"
-    )
-
-
-def _reading_to_dict(reading):
-    """Build the serializer-ready dict for one reading.
-
-    Image access goes through the permission-checked image endpoint, never a
-    raw storage URL.
-    """
-    has_image = bool(reading.meter_image and reading.meter_image.name)
-    return {
-        "reading_id": reading.pk,
-        "status": reading.status,
-        "account_number": reading.account.account_number,
-        "meter_serial_number": reading.meter.serial_number,
-        "billing_period": reading.billing_period,
-        "reading_date": reading.reading_date,
-        "current_reading": reading.current_reading,
-        "previous_reading": reading.previous_reading,
-        "consumption": reading.consumption,
-        "is_abnormal": reading.is_abnormal,
-        "meter_condition": reading.meter_condition,
-        "route_stop_id": reading.route_stop_id,
-        "remarks": reading.remarks,
-        "rejection_reason": (
-            reading.rejection_reason if reading.status == MeterReading.Status.REJECTED else ""
-        ),
-        "client_submission_id": reading.client_submission_id,
-        "is_billable": reading.is_billable,
-        "has_image": has_image,
-        "image_url": (
-            reverse("plumber-reading-image", kwargs={"reading_id": reading.pk})
-            if has_image
-            else None
-        ),
-    }
-
-
-def _filtered_history(request):
-    """Return the isolated reading queryset for the caller.
-
-    - Plumbers see only readings they submitted; ``reader_id`` is ignored.
-    - Supervisors and Administrators see all readings read-only for support
-      and audit, optionally filtered by ``reader_id``.
-    - All callers may filter by ``billing_period`` (YYYY-MM) and ``status``.
-    Returns (queryset, error_response).
-    """
-    period = request.query_params.get("billing_period")
-    if period is not None and not is_valid_billing_period(period):
-        return None, _error(f"Invalid billing period format '{period}'. Expected YYYY-MM.")
-
-    review_status = request.query_params.get("status")
-    if review_status is not None:
-        valid_statuses = {choice for choice, _label in MeterReading.Status.choices}
-        if review_status not in valid_statuses:
-            return None, _error(f"Invalid status '{review_status}'.")
-
-    queryset = _base_queryset()
-    if is_supervisor_or_admin(request.user):
-        reader_id = request.query_params.get("reader_id")
-        if reader_id is not None:
-            try:
-                reader_id = int(reader_id)
-            except (TypeError, ValueError):
-                return None, _error("Invalid reader_id.")
-            queryset = queryset.filter(submitting_user_id=reader_id)
-    else:
-        queryset = queryset.filter(submitting_user=request.user)
-    if period is not None:
-        queryset = queryset.filter(billing_period=period)
-    if review_status is not None:
-        queryset = queryset.filter(status=review_status)
-    return queryset, None
-
-
 def _history_list_response(request):
-    queryset, error = _filtered_history(request)
-    if error is not None:
-        return error
-    entries = [_reading_to_dict(reading) for reading in queryset]
-    return Response(ReadingHistorySerializer(entries, many=True).data)
+    try:
+        limit, offset = parse_limit_offset(request.query_params, default_limit=100, max_limit=200)
+        queryset = filter_reading_history(
+            user=request.user,
+            billing_period=request.query_params.get("billing_period"),
+            status=request.query_params.get("status"),
+            reader_id=request.query_params.get("reader_id"),
+        )
+    except ValueError as exc:
+        return _error(str(exc))
+
+    total = queryset.count()
+    entries = [reading_to_dict(reading) for reading in queryset[offset : offset + limit]]
+    response = Response(ReadingHistorySerializer(entries, many=True).data)
+    response["X-Total-Count"] = str(total)
+    response["X-Limit"] = str(limit)
+    response["X-Offset"] = str(offset)
+    return response
 
 
 @extend_schema(
@@ -233,13 +161,27 @@ def _history_list_response(request):
                 "Administrators only; ignored for Meter Readers."
             ),
         ),
+        OpenApiParameter(
+            "limit",
+            int,
+            description=(
+                "Maximum number of readings to return (1-200, default 100). "
+                "Total count is returned in X-Total-Count."
+            ),
+        ),
+        OpenApiParameter(
+            "offset",
+            int,
+            description="Zero-based pagination offset (default 0).",
+        ),
     ],
     responses={
         200: OpenApiResponse(
             response=ReadingHistorySerializer(many=True),
             description=(
                 "The caller's visible readings, newest reading date first then "
-                "Water Account. No pagination in V1; no matches returns ``[]``."
+                "Water Account. Bounded by optional limit/offset with "
+                "X-Total-Count header; no matches returns ``[]``."
             ),
             examples=[READING_HISTORY_EXAMPLE],
         ),
@@ -254,8 +196,11 @@ def _history_list_response(request):
         "Reader sees only their own readings and ``reader_id`` is ignored. "
         "Supervisors and Administrators see all readings read-only for support "
         "and audit and may filter by ``reader_id``. Filter by ``billing_period`` "
-        "or ``status``; no match returns an empty JSON array. Cashiers, Billing "
-        "Clerks, and other staff roles receive 403; anonymous callers receive 401."
+        "or ``status``; no match returns an empty JSON array. Supports optional "
+        "``limit`` and ``offset`` pagination while returning a v1-compatible JSON "
+        "array with ``X-Total-Count``, ``X-Limit``, and ``X-Offset`` headers. "
+        "Cashiers, Billing Clerks, and other staff roles receive 403; anonymous "
+        "callers receive 401."
     ),
 )
 @extend_schema(
@@ -296,13 +241,7 @@ def _history_list_response(request):
 @permission_classes([IsAuthenticated, IsReadingHistoryReader])
 @throttle_classes([PlumberUnsafeMethodThrottle])
 def plumber_readings_collection_view(request):
-    """Reading history (GET) sharing the path with submission replay (POST).
-
-    GET lists the caller's own submitted readings (all readings read-only for
-    supervisors and administrators). POST delegates to the shared submission
-    handler so the ``plumber-readings`` alias stays behavior-identical to
-    ``plumber-submission``, including the idempotent offline retry contract.
-    """
+    """Reading history (GET) sharing the path with submission replay (POST)."""
     if request.method == "POST":
         return process_plumber_submission(request)
     return _history_list_response(request)
@@ -343,10 +282,7 @@ def plumber_readings_collection_view(request):
 @permission_classes([IsAuthenticated, IsReadingHistoryReader])
 def plumber_reading_detail_view(request, reading_id):
     """Retrieve one submitted reading; foreign readings are 404."""
-    try:
-        reading = _base_queryset().get(pk=reading_id)
-    except MeterReading.DoesNotExist:
+    reading = get_reading_history_entry(user=request.user, reading_id=reading_id)
+    if reading is None:
         return _not_found()
-    if not is_supervisor_or_admin(request.user) and reading.submitting_user_id != request.user.id:
-        return _not_found()
-    return Response(ReadingHistorySerializer(_reading_to_dict(reading)).data)
+    return Response(ReadingHistorySerializer(reading_to_dict(reading)).data)

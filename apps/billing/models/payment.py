@@ -57,7 +57,6 @@ class Payment(models.Model):
     receipt_number = models.CharField(
         max_length=50,
         unique=True,
-        db_index=True,
         help_text="Official receipt or reference number.",
     )
     posting_user = models.ForeignKey(
@@ -71,7 +70,7 @@ class Payment(models.Model):
         default="",
         help_text="Optional remarks or notes about the payment.",
     )
-    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     objects = PaymentQuerySet.as_manager()
@@ -82,8 +81,9 @@ class Payment(models.Model):
         verbose_name = "Payment"
         verbose_name_plural = "Payments"
         indexes = [
-            models.Index(fields=["receipt_number"]),
             models.Index(fields=["bill", "-payment_date"]),
+            models.Index(fields=["-payment_date", "-created_at"]),
+            models.Index(fields=["posting_user", "-payment_date"]),
             models.Index(fields=["-created_at"]),
         ]
         constraints = [
