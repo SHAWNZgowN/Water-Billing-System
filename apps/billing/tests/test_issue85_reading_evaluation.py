@@ -21,6 +21,7 @@ from apps.billing.services import (
     BillingService,
     ReadingImportService,
     ReadingReviewService,
+    ReadingSubmissionInput,
     ReadingSubmissionService,
 )
 from apps.billing.services.reading_evaluation import (
@@ -124,13 +125,15 @@ class TestPostRejectionResubmission:
         _assign(plumber, account, meter, "2026-02")
 
         first = ReadingSubmissionService.submit_reading(
-            submitting_user=plumber,
-            account_number=account.account_number,
-            meter_serial_number=meter.serial_number,
-            billing_period="2026-02",
-            reading_date=date(2026, 2, 10),
-            current_reading=Decimal("30.000"),
-            client_submission_id=uuid.uuid4(),
+            ReadingSubmissionInput(
+                submitting_user=plumber,
+                account_number=account.account_number,
+                meter_serial_number=meter.serial_number,
+                billing_period="2026-02",
+                reading_date=date(2026, 2, 10),
+                current_reading=Decimal("30.000"),
+                client_submission_id=uuid.uuid4(),
+            )
         ).reading
 
         ReadingReviewService.reject_reading(first, supervisor, reason="Blurry photo")
@@ -139,13 +142,15 @@ class TestPostRejectionResubmission:
 
         # Replacement reading for same account and billing period succeeds
         replacement = ReadingSubmissionService.submit_reading(
-            submitting_user=plumber,
-            account_number=account.account_number,
-            meter_serial_number=meter.serial_number,
-            billing_period="2026-02",
-            reading_date=date(2026, 2, 11),
-            current_reading=Decimal("25.000"),
-            client_submission_id=uuid.uuid4(),
+            ReadingSubmissionInput(
+                submitting_user=plumber,
+                account_number=account.account_number,
+                meter_serial_number=meter.serial_number,
+                billing_period="2026-02",
+                reading_date=date(2026, 2, 11),
+                current_reading=Decimal("25.000"),
+                client_submission_id=uuid.uuid4(),
+            )
         ).reading
 
         assert MeterReading.objects.filter(account=account, billing_period="2026-02").count() == 2
@@ -204,13 +209,15 @@ class TestActiveAccountEnforcement:
 
         with pytest.raises(ValidationError, match=acct_status):
             ReadingSubmissionService.submit_reading(
-                submitting_user=plumber,
-                account_number=account.account_number,
-                meter_serial_number=meter.serial_number,
-                billing_period="2026-02",
-                reading_date=date(2026, 2, 10),
-                current_reading=Decimal("20.000"),
-                client_submission_id=uuid.uuid4(),
+                ReadingSubmissionInput(
+                    submitting_user=plumber,
+                    account_number=account.account_number,
+                    meter_serial_number=meter.serial_number,
+                    billing_period="2026-02",
+                    reading_date=date(2026, 2, 10),
+                    current_reading=Decimal("20.000"),
+                    client_submission_id=uuid.uuid4(),
+                )
             )
 
         csv_data = (
@@ -264,13 +271,15 @@ class TestEnumerationProtectionAndConcurrency:
         plumber = PlumberUserFactory()
         with pytest.raises(PermissionDenied):
             ReadingSubmissionService.submit_reading(
-                submitting_user=plumber,
-                account_number="ACC-DOES-NOT-EXIST",
-                meter_serial_number="MTR-DOES-NOT-EXIST",
-                billing_period="2026-02",
-                reading_date=date(2026, 2, 10),
-                current_reading=Decimal("20.000"),
-                client_submission_id=uuid.uuid4(),
+                ReadingSubmissionInput(
+                    submitting_user=plumber,
+                    account_number="ACC-DOES-NOT-EXIST",
+                    meter_serial_number="MTR-DOES-NOT-EXIST",
+                    billing_period="2026-02",
+                    reading_date=date(2026, 2, 10),
+                    current_reading=Decimal("20.000"),
+                    client_submission_id=uuid.uuid4(),
+                )
             )
 
     def test_concurrent_duplicate_account_period_returns_400_not_500(self):
@@ -297,17 +306,19 @@ class TestEnumerationProtectionAndConcurrency:
             raise IntegrityError("UNIQUE constraint failed")
 
         with patch.object(
-            ReadingSubmissionService, "persist_pending_reading", side_effect=simulate_race
+            ReadingSubmissionService, "_persist_pending_reading", side_effect=simulate_race
         ):
             with pytest.raises(ValidationError) as exc_info:
                 ReadingSubmissionService.submit_reading(
-                    submitting_user=admin,
-                    account_number=account.account_number,
-                    meter_serial_number=meter.serial_number,
-                    billing_period="2026-02",
-                    reading_date=date(2026, 2, 10),
-                    current_reading=Decimal("25.000"),
-                    client_submission_id=uuid.uuid4(),
+                    ReadingSubmissionInput(
+                        submitting_user=admin,
+                        account_number=account.account_number,
+                        meter_serial_number=meter.serial_number,
+                        billing_period="2026-02",
+                        reading_date=date(2026, 2, 10),
+                        current_reading=Decimal("25.000"),
+                        client_submission_id=uuid.uuid4(),
+                    )
                 )
         assert "billing_period" in exc_info.value.message_dict
 

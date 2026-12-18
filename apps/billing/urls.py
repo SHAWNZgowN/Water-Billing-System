@@ -1,6 +1,12 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from .views.auth import (
+    ThrottledTokenBlacklistView,
+    ThrottledTokenObtainPairView,
+    ThrottledTokenRefreshView,
+    plumber_smoke_test,
+)
 from .views.billing_reads import (
     account_unpaid_bills_api,
     bill_statement_view,
@@ -10,15 +16,9 @@ from .views.history import (
     plumber_reading_detail_view,
     plumber_readings_collection_view,
 )
+from .views.images import plumber_reading_image_view
 from .views.payments import PaymentViewSet, payment_receipt_view
-from .views.plumber import (
-    ThrottledTokenBlacklistView,
-    ThrottledTokenObtainPairView,
-    ThrottledTokenRefreshView,
-    plumber_reading_image_view,
-    plumber_smoke_test,
-    plumber_submission_view,
-)
+from .views.submission import plumber_submission_view
 from .views.worklist import plumber_worklist_detail_view, plumber_worklist_view
 
 router = DefaultRouter()

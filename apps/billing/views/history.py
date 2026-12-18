@@ -4,7 +4,6 @@ Thin HTTP/OpenAPI adapter over ``apps.billing.queries.history``.
 """
 
 from drf_spectacular.utils import (
-    OpenApiExample,
     OpenApiParameter,
     OpenApiResponse,
     extend_schema,
@@ -32,6 +31,12 @@ from ..schema import (
     FORBIDDEN,
     NOT_FOUND,
     QUERY_VALIDATION_ERROR,
+    READING_DETAIL_EXAMPLE,
+    READING_HISTORY_EXAMPLE,
+    READING_NOT_FOUND_EXAMPLE,
+    SUBMISSION_CREATED_EXAMPLE,
+    SUBMISSION_REPLAY_EXAMPLE,
+    SUBMISSION_REQUEST_EXAMPLE,
     SUBMISSION_VALIDATION_ERROR,
     THROTTLED,
     UNAUTHORIZED,
@@ -42,66 +47,7 @@ from ..serializers import (
     ReadingHistorySerializer,
 )
 from ..throttling import PlumberUnsafeMethodThrottle
-from .plumber import (
-    SUBMISSION_CREATED_EXAMPLE,
-    SUBMISSION_REPLAY_EXAMPLE,
-    SUBMISSION_REQUEST_EXAMPLE,
-    process_plumber_submission,
-)
-
-READING_HISTORY_EXAMPLE = OpenApiExample(
-    "Submitted reading with review outcome",
-    value={
-        "reading_id": 555,
-        "status": "pending",
-        "account_number": "ACC-2026-001",
-        "meter_serial_number": "MTR-2026-001",
-        "billing_period": "2026-01",
-        "reading_date": "2026-01-15",
-        "current_reading": "120.500",
-        "previous_reading": "110.000",
-        "consumption": "10.500",
-        "is_abnormal": False,
-        "meter_condition": "normal",
-        "route_stop_id": 101,
-        "remarks": "Meter clear and readable",
-        "rejection_reason": "",
-        "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
-        "is_billable": False,
-        "has_image": True,
-        "image_url": "/api/v1/plumber/readings/555/image/",
-    },
-    response_only=True,
-)
-READING_DETAIL_EXAMPLE = OpenApiExample(
-    "Reading detail with review outcome and image reference",
-    value={
-        "reading_id": 555,
-        "status": "approved",
-        "account_number": "ACC-2026-001",
-        "meter_serial_number": "MTR-2026-001",
-        "billing_period": "2026-01",
-        "reading_date": "2026-01-15",
-        "current_reading": "120.500",
-        "previous_reading": "110.000",
-        "consumption": "10.500",
-        "is_abnormal": False,
-        "meter_condition": "normal",
-        "route_stop_id": 101,
-        "remarks": "Meter clear and readable",
-        "rejection_reason": "",
-        "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
-        "is_billable": True,
-        "has_image": True,
-        "image_url": "/api/v1/plumber/readings/555/image/",
-    },
-    response_only=True,
-)
-NOT_FOUND_EXAMPLE = OpenApiExample(
-    "Reading not visible to the caller",
-    value={"detail": "Not found."},
-    response_only=True,
-)
+from .submission import process_plumber_submission
 
 
 def _error(detail):
@@ -264,7 +210,7 @@ def plumber_readings_collection_view(request):
                 "foreign reading is 404 for a Meter Reader so the response does "
                 "not confirm that another reader's record exists."
             ),
-            examples=[NOT_FOUND_EXAMPLE],
+            examples=[READING_NOT_FOUND_EXAMPLE],
         ),
     },
     description=(

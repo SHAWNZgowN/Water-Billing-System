@@ -10,6 +10,7 @@ from rest_framework.test import APIClient
 
 from apps.billing.models import AuditLog, MeterReading
 from apps.billing.services.reading_submission import (
+    ReadingSubmissionInput,
     ReadingSubmissionService,
 )
 from apps.billing.tests.factories import (
@@ -512,14 +513,16 @@ class TestPlumberIdempotentSubmission:
 
         with pytest.raises(RuntimeError):
             ReadingSubmissionService.submit_reading(
-                submitting_user=plumber,
-                account=account,
-                meter=meter,
-                billing_period="2026-01",
-                reading_date=date(2026, 1, 15),
-                current_reading=Decimal("25.000"),
-                client_submission_id=uuid.UUID(sub_uuid),
-                check_permission=False,
+                ReadingSubmissionInput(
+                    submitting_user=plumber,
+                    account=account,
+                    meter=meter,
+                    billing_period="2026-01",
+                    reading_date=date(2026, 1, 15),
+                    current_reading=Decimal("25.000"),
+                    client_submission_id=uuid.UUID(sub_uuid),
+                    check_permission=False,
+                )
             )
 
         # Confirm no reading exists and UUID was NOT reserved
@@ -553,7 +556,7 @@ class TestPlumberIdempotentSubmission:
             status=MeterReading.Status.PENDING,
         )
 
-        orig_lookup = ReadingSubmissionService.lookup_submission
+        orig_lookup = ReadingSubmissionService._lookup_submission
         calls = {"count": 0}
 
         def race_lookup(user, uid):
@@ -562,7 +565,7 @@ class TestPlumberIdempotentSubmission:
                 return None  # First lookup misses (pre-check race)
             return orig_lookup(user, uid)  # Second lookup recovers committed row
 
-        monkeypatch.setattr(ReadingSubmissionService, "lookup_submission", race_lookup)
+        monkeypatch.setattr(ReadingSubmissionService, "_lookup_submission", race_lookup)
 
         def failing_save(self_reading, *args, **kwargs):
             raise IntegrityError(
@@ -573,15 +576,17 @@ class TestPlumberIdempotentSubmission:
         monkeypatch.setattr(MeterReading, "save", failing_save)
 
         result = ReadingSubmissionService.submit_reading(
-            submitting_user=plumber,
-            account=account,
-            meter=meter,
-            billing_period="2026-01",
-            reading_date=date(2026, 1, 15),
-            current_reading=Decimal("25.000"),
-            remarks="",
-            client_submission_id=sub_uuid,
-            check_permission=False,
+            ReadingSubmissionInput(
+                submitting_user=plumber,
+                account=account,
+                meter=meter,
+                billing_period="2026-01",
+                reading_date=date(2026, 1, 15),
+                current_reading=Decimal("25.000"),
+                remarks="",
+                client_submission_id=sub_uuid,
+                check_permission=False,
+            )
         )
 
         assert result.is_replay is True
