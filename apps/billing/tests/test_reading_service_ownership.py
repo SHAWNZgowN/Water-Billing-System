@@ -12,6 +12,7 @@ import pytest
 
 from apps.billing.services import (
     ReadingReviewService,
+    ReadingSubmissionInput,
     ReadingSubmissionResult,
     ReadingSubmissionService,
 )
@@ -19,7 +20,12 @@ from apps.billing.services import (
 
 class TestReadingWorkflowServiceOwnership:
     def test_submission_workflow_has_a_dedicated_owner(self):
+        public_attrs = [
+            name for name in vars(ReadingSubmissionService) if not name.startswith("_")
+        ]
+        assert public_attrs == ["submit_reading"]
         assert callable(ReadingSubmissionService.submit_reading)
+        assert ReadingSubmissionInput is not None
 
     def test_disposition_workflow_has_a_dedicated_owner(self):
         assert callable(ReadingReviewService.approve_reading)

@@ -4,7 +4,6 @@ Thin HTTP/OpenAPI adapter over ``apps.billing.queries.worklist``.
 """
 
 from drf_spectacular.utils import (
-    OpenApiExample,
     OpenApiParameter,
     OpenApiResponse,
     extend_schema,
@@ -32,70 +31,9 @@ from ..schema import (
     PERIOD_VALIDATION_ERROR,
     QUERY_VALIDATION_ERROR,
     UNAUTHORIZED,
+    WORKLIST_ASSIGNMENT_EXAMPLE,
 )
 from ..serializers.worklist import WorklistAssignmentSerializer
-
-WORKLIST_ASSIGNMENT_EXAMPLE = OpenApiExample(
-    "Route Assignment with ordered active stops",
-    value={
-        "assignment_id": 42,
-        "route_id": 7,
-        "route_name": "Poblacion North",
-        "route_code": "R-007",
-        "billing_period": "2026-01",
-        "status": "active",
-        "total_stops": 2,
-        "completed_stops": 1,
-        "remaining_stops": 1,
-        "stops": [
-            {
-                "route_stop_id": 101,
-                "sequence": 1,
-                "account_number": "ACC-2026-001",
-                "customer_name": "Maria Santos",
-                "address": "12 Rizal Street",
-                "barangay": "Poblacion",
-                "account_status": "active",
-                "meter_serial_number": "MTR-2026-001",
-                "meter_initial_reading": "100.000",
-                "meter_is_active": True,
-                "is_writable": False,
-                "previous_reading": "110.000",
-                "reading_state": "pending",
-                "reading_id": 555,
-                "current_reading": "120.500",
-                "consumption": "10.500",
-                "is_abnormal": False,
-                "meter_condition": "normal",
-                "has_image": True,
-                "image_url": "/api/v1/plumber/readings/555/image/",
-            },
-            {
-                "route_stop_id": 102,
-                "sequence": 2,
-                "account_number": "ACC-2026-002",
-                "customer_name": "Jose Cruz",
-                "address": "48 Mabini Street",
-                "barangay": "Poblacion",
-                "account_status": "active",
-                "meter_serial_number": "MTR-2026-002",
-                "meter_initial_reading": "40.000",
-                "meter_is_active": True,
-                "is_writable": True,
-                "previous_reading": "145.000",
-                "reading_state": "not_started",
-                "reading_id": None,
-                "current_reading": None,
-                "consumption": None,
-                "is_abnormal": False,
-                "meter_condition": None,
-                "has_image": False,
-                "image_url": None,
-            },
-        ],
-    },
-    response_only=True,
-)
 
 
 def _error(detail):

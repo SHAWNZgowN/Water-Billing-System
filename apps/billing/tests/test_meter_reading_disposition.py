@@ -263,10 +263,8 @@ class TestDispositionPermissionsAndPreservation:
 
     def test_permission_helpers_with_none_or_anonymous(self):
         from django.contrib.auth.models import AnonymousUser
-        from rest_framework.test import APIRequestFactory
 
         from apps.billing.permissions import (
-            IsSupervisorOrAdministrator,
             is_admin,
             is_supervisor_or_admin,
         )
@@ -275,10 +273,3 @@ class TestDispositionPermissionsAndPreservation:
         assert is_admin(AnonymousUser()) is False
         assert is_supervisor_or_admin(None) is False
         assert is_supervisor_or_admin(AnonymousUser()) is False
-
-        rf = APIRequestFactory()
-        perm = IsSupervisorOrAdministrator()
-
-        req_anon = rf.get("/test")
-        req_anon.user = AnonymousUser()
-        assert perm.has_permission(req_anon, None) is False

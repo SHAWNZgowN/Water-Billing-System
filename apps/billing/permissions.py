@@ -128,32 +128,11 @@ class CashierOrAdminMixin(RoleBasedAdminMixin):
         return False
 
 
-class IsAdministrator(BasePermission):
-    """DRF permission: allows access only to superusers or members of the Administrator group."""
-
-    def has_permission(self, request, view):
-        return is_admin(request.user)
-
-
 class IsOfficeStaff(BasePermission):
     """DRF permission: allows access only to active superusers or office-role staff."""
 
     def has_permission(self, request, view):
         return is_office_staff(request.user)
-
-
-class IsSupervisorOrAdministrator(BasePermission):
-    """DRF permission: allows access to superusers, administrators, or supervisors."""
-
-    def has_permission(self, request, view):
-        return is_supervisor_or_admin(request.user)
-
-
-class IsBillingClerkOrAdministrator(BasePermission):
-    """DRF permission: allows access to superusers, administrators, or billing clerks."""
-
-    def has_permission(self, request, view):
-        return is_billing_clerk_or_admin(request.user)
 
 
 class IsCashierOrAdministrator(BasePermission):
@@ -168,13 +147,6 @@ class IsPlumberOrAdministrator(BasePermission):
 
     def has_permission(self, request, view):
         return is_plumber_or_admin(request.user)
-
-
-class IsPlumber(BasePermission):
-    """DRF permission: allows access strictly to active members of the Plumber group."""
-
-    def has_permission(self, request, view):
-        return is_plumber(request.user)
 
 
 class IsReadingHistoryReader(BasePermission):

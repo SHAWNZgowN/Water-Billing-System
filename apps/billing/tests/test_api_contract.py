@@ -23,6 +23,7 @@ from drf_spectacular.generators import SchemaGenerator
 from drf_spectacular.validation import validate_schema
 from rest_framework.test import APIClient
 
+from apps.billing.schema import SUBMISSION_RESPONSE_BODY
 from apps.billing.services import ReadingImportService
 from apps.billing.tests.factories import (
     MeterFactory,
@@ -31,7 +32,6 @@ from apps.billing.tests.factories import (
     TariffFactory,
     WaterAccountFactory,
 )
-from apps.billing.views.plumber import SUBMISSION_RESPONSE_BODY
 
 MOBILE_PATHS = {
     "/api/v1/token/",

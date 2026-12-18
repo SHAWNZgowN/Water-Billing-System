@@ -8,12 +8,12 @@ This glossary defines the business concepts for the single-utility Cortes WaterW
 A person or organization responsible for one or more water accounts.
 _Avoid_: Account, service connection
 
-**Premise**:
-A physical property or location where water service is delivered.
+**Premise** _(MVP-deferred)_:
+A physical property or location where water service is delivered. Not yet a separate model in the MVP; `Water Account` stores `address` and `barangay` directly.
 _Avoid_: Address, account
 
-**Service Connection**:
-A water service point at a premise that can be metered and billed.
+**Service Connection** _(MVP-deferred)_:
+A water service point at a premise that can be metered and billed. Not yet a separate model in the MVP; `Water Account` represents the billable connection directly.
 _Avoid_: Meter, account
 
 **Water Account**:
@@ -46,20 +46,20 @@ _Avoid_: Payment, statement
 Money received from a customer and allocated to one or more bills or an explicitly permitted account credit.
 _Avoid_: Official receipt, bill
 
-**Payment Allocation**:
-The association between a payment and the bill it settles. The default allocation order is oldest outstanding bill first, while authorized staff may choose a different bill explicitly.
+**Payment Allocation** _(MVP-deferred for multi-bill allocation)_:
+The association between a payment and the bill it settles. Multi-bill allocation under one `Official Receipt` and account credits are deferred; in the MVP each `Payment` settles a single `Bill` directly (partial or full).
 _Avoid_: Payment status
 
 **Official Receipt**:
 The municipal receipt identifier or document reference associated with a recorded payment. Whether the system prints the legally recognized receipt remains a Treasury decision.
 _Avoid_: Payment
 
-**Adjustment**:
-A controlled correction or credit/debit applied to an existing bill without silently changing the original transaction.
+**Adjustment** _(MVP-deferred)_:
+A controlled correction or credit/debit applied to an existing bill without silently changing the original transaction. Not yet implemented in the MVP.
 _Avoid_: Edit, overwrite
 
-**Payment Reversal**:
-A controlled correction that offsets or voids a posted payment while retaining the original payment and receipt references.
+**Payment Reversal** _(MVP-deferred)_:
+A controlled correction that offsets or voids a posted payment while retaining the original payment and receipt references. Not yet implemented in the MVP; posted payments are immutable.
 _Avoid_: Delete payment
 
 **Account Balance**:
@@ -96,12 +96,12 @@ _Avoid_: Abnormal status, reading disposition
 The operational state of a submitted Meter Reading—pending, held, approved, or rejected—while it moves through supervisor review and billing eligibility decisions.
 _Avoid_: Meter Condition, account status
 
-**Reading Disposition**:
-The classification of a submitted reading, such as Actual, Estimated, No Read, For Verification, or Rejected, with a reason when it is not an ordinary actual reading.
+**Reading Disposition** _(MVP-deferred)_:
+The classification of a submitted reading, such as Actual, Estimated, No Read, For Verification, or Rejected, with a reason when it is not an ordinary actual reading. Not yet implemented in the MVP; readings currently use `Reading Review Status` (`pending`, `held`, `approved`, `rejected`) and observational `Meter Condition`.
 _Avoid_: Account status
 
-**Delinquency Mark**:
-A manual staff decision that an account should be treated as delinquent or considered for disconnection. It is separate from the automatically calculated unpaid balance.
+**Delinquency Mark** _(MVP-deferred)_:
+A manual staff decision that an account should be treated as delinquent or considered for disconnection. It is separate from the automatically calculated unpaid balance. Not yet implemented in the MVP.
 _Avoid_: Late fee, overdue calculation
 
 **Aging**:
@@ -112,6 +112,6 @@ _Avoid_: Delinquency mark
 A submitted CSV package containing staff-managed or fallback offline meter readings. The batch, source file, uploader, timestamp, and row-level validation results are retained for traceability; it is separate from the mobile client's individual queued submissions.
 _Avoid_: Synchronization session
 
-**Work Order**:
-An operational task linked to an account or service connection, such as meter verification, leak handling, disconnection, or reconnection.
+**Work Order** _(MVP-deferred)_:
+An operational task linked to an account or service connection, such as meter verification, leak handling, disconnection, or reconnection. Not yet implemented in the MVP.
 _Avoid_: Complaint, maintenance log

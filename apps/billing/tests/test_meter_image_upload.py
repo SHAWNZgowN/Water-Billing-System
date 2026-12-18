@@ -16,7 +16,10 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.billing.models import AuditLog, MeterReading
-from apps.billing.services.reading_submission import ReadingSubmissionService
+from apps.billing.services.reading_submission import (
+    ReadingSubmissionInput,
+    ReadingSubmissionService,
+)
 from apps.billing.tests.factories import (
     AccountClassificationFactory,
     AdministratorUserFactory,
@@ -597,14 +600,16 @@ class TestMeterImageRollbackAndOrphanCleanup:
             ):
                 with pytest.raises(RuntimeError, match="Database audit failure!"):
                     ReadingSubmissionService.submit_reading(
-                        submitting_user=plumber,
-                        account=account,
-                        meter=meter,
-                        billing_period="2026-01",
-                        reading_date=date(2026, 1, 15),
-                        current_reading=Decimal("20.000"),
-                        meter_image=image_file,
-                        client_submission_id=uuid.uuid4(),
+                        ReadingSubmissionInput(
+                            submitting_user=plumber,
+                            account=account,
+                            meter=meter,
+                            billing_period="2026-01",
+                            reading_date=date(2026, 1, 15),
+                            current_reading=Decimal("20.000"),
+                            meter_image=image_file,
+                            client_submission_id=uuid.uuid4(),
+                        )
                     )
 
         # Reading must not exist
@@ -634,14 +639,16 @@ class TestMeterImageRollbackAndOrphanCleanup:
             with patch.object(MeterReading, "save", failing_save):
                 with pytest.raises(RuntimeError, match="storage failure"):
                     ReadingSubmissionService.submit_reading(
-                        submitting_user=plumber,
-                        account=billing_setup["account"],
-                        meter=billing_setup["meter"],
-                        billing_period="2026-01",
-                        reading_date=date(2026, 1, 15),
-                        current_reading=Decimal("20.000"),
-                        meter_image=image_file,
-                        client_submission_id=uuid.uuid4(),
+                        ReadingSubmissionInput(
+                            submitting_user=plumber,
+                            account=billing_setup["account"],
+                            meter=billing_setup["meter"],
+                            billing_period="2026-01",
+                            reading_date=date(2026, 1, 15),
+                            current_reading=Decimal("20.000"),
+                            meter_image=image_file,
+                            client_submission_id=uuid.uuid4(),
+                        )
                     )
 
             assert default_storage.exists(colliding_name)
@@ -659,13 +666,15 @@ class TestMeterImageRollbackAndOrphanCleanup:
         ):
             with pytest.raises(RuntimeError, match="Database audit failure!"):
                 ReadingSubmissionService.submit_reading(
-                    submitting_user=plumber,
-                    account=account,
-                    meter=meter,
-                    billing_period="2026-01",
-                    reading_date=date(2026, 1, 15),
-                    current_reading=Decimal("20.000"),
-                    client_submission_id=uuid.uuid4(),
+                    ReadingSubmissionInput(
+                        submitting_user=plumber,
+                        account=account,
+                        meter=meter,
+                        billing_period="2026-01",
+                        reading_date=date(2026, 1, 15),
+                        current_reading=Decimal("20.000"),
+                        client_submission_id=uuid.uuid4(),
+                    )
                 )
 
         assert not MeterReading.objects.filter(account=account, billing_period="2026-01").exists()

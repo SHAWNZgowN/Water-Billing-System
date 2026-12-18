@@ -197,3 +197,248 @@ THROTTLED = OpenApiResponse(
         )
     ],
 )
+
+TOKEN_PAIR_EXAMPLE = OpenApiExample(
+    "Access and refresh pair",
+    value={
+        "access": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzI4MDAwfQ.signature"
+        ),
+        "refresh": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyMjAwMH0.signature"
+        ),
+    },
+    response_only=True,
+)
+TOKEN_REFRESH_EXAMPLE = OpenApiExample(
+    "Rotated access and refresh pair",
+    value={
+        "access": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzc4NzMyMDAwfQ.signature"
+        ),
+        "refresh": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyNTYwMH0.signature"
+        ),
+    },
+    response_only=True,
+)
+INVALID_CREDENTIALS_EXAMPLE = OpenApiExample(
+    "Invalid credentials",
+    value={"detail": "No active account found with the given credentials"},
+    response_only=True,
+)
+TOKEN_REQUEST_EXAMPLE = OpenApiExample(
+    "Login credentials",
+    value={
+        "username": "reader.maria",
+        "password": "correct horse battery staple",  # nosec B105
+    },
+    request_only=True,
+    media_type="application/json",
+)
+TOKEN_REFRESH_REQUEST_EXAMPLE = OpenApiExample(
+    "Refresh credential",
+    value={
+        "refresh": (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJ0b2tlbl90eXBlIjoicmVmcmVzaCIsImV4cCI6MTc3OTMyMjAwMH0.signature"
+        )
+    },
+    request_only=True,
+    media_type="application/json",
+)
+INVALID_REFRESH_EXAMPLE = OpenApiExample(
+    "Invalid or expired refresh token",
+    value={"detail": "Token is expired"},
+    response_only=True,
+)
+IMAGE_MISSING_EXAMPLE = OpenApiExample(
+    "Reading has no attached image",
+    value={"detail": "Reading does not have an attached meter image."},
+    response_only=True,
+)
+SUBMISSION_REQUEST_EXAMPLE = OpenApiExample(
+    "Queued observation",
+    value={
+        "account_number": "ACC-2026-001",
+        "meter_serial_number": "MTR-2026-001",
+        "billing_period": "2026-01",
+        "reading_date": "2026-01-15",
+        "current_reading": "25.000",
+        "remarks": "Clean meter box",
+        "meter_condition": "normal",
+        "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
+    },
+    request_only=True,
+    media_type="application/json",
+)
+SUBMISSION_RESPONSE_BODY = {
+    "reading_id": 42,
+    "status": "pending",
+    "account_number": "ACC-2026-001",
+    "meter_serial_number": "MTR-2026-001",
+    "billing_period": "2026-01",
+    "reading_date": "2026-01-15",
+    "current_reading": "25.000",
+    "previous_reading": "10.000",
+    "consumption": "15.000",
+    "is_abnormal": False,
+    "meter_condition": "normal",
+    "route_stop_id": 101,
+    "remarks": "Clean meter box",
+    "tariff": {
+        "id": 1,
+        "name": "Residential 2026-Q1",
+        "version": "Residential 2026-Q1",
+        "effective_date": "2026-01-01",
+    },
+    "estimated_amount": "325.00",
+    "breakdown": [
+        {
+            "tier": 1,
+            "lower_bound": "0.000",
+            "upper_bound": "10.000",
+            "rate": "15.00",
+            "consumption": "10.000",
+            "amount": "150.00",
+        },
+        {
+            "tier": 2,
+            "lower_bound": "10.000",
+            "upper_bound": None,
+            "rate": "25.00",
+            "consumption": "5.000",
+            "amount": "125.00",
+        },
+    ],
+    "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
+    "meter_image": "/api/v1/plumber/readings/42/image/",
+}
+SUBMISSION_CREATED_EXAMPLE = OpenApiExample(
+    "First submission accepted",
+    value={**SUBMISSION_RESPONSE_BODY, "idempotent_replay": False},
+    response_only=True,
+)
+SUBMISSION_REPLAY_EXAMPLE = OpenApiExample(
+    "Identical queued retry replayed",
+    value={**SUBMISSION_RESPONSE_BODY, "idempotent_replay": True},
+    response_only=True,
+)
+READING_HISTORY_EXAMPLE = OpenApiExample(
+    "Submitted reading with review outcome",
+    value={
+        "reading_id": 555,
+        "status": "pending",
+        "account_number": "ACC-2026-001",
+        "meter_serial_number": "MTR-2026-001",
+        "billing_period": "2026-01",
+        "reading_date": "2026-01-15",
+        "current_reading": "120.500",
+        "previous_reading": "110.000",
+        "consumption": "10.500",
+        "is_abnormal": False,
+        "meter_condition": "normal",
+        "route_stop_id": 101,
+        "remarks": "Meter clear and readable",
+        "rejection_reason": "",
+        "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
+        "is_billable": False,
+        "has_image": True,
+        "image_url": "/api/v1/plumber/readings/555/image/",
+    },
+    response_only=True,
+)
+READING_DETAIL_EXAMPLE = OpenApiExample(
+    "Reading detail with review outcome and image reference",
+    value={
+        "reading_id": 555,
+        "status": "approved",
+        "account_number": "ACC-2026-001",
+        "meter_serial_number": "MTR-2026-001",
+        "billing_period": "2026-01",
+        "reading_date": "2026-01-15",
+        "current_reading": "120.500",
+        "previous_reading": "110.000",
+        "consumption": "10.500",
+        "is_abnormal": False,
+        "meter_condition": "normal",
+        "route_stop_id": 101,
+        "remarks": "Meter clear and readable",
+        "rejection_reason": "",
+        "client_submission_id": "c8a74e50-2d7c-48c9-bb2e-33671a5ff634",
+        "is_billable": True,
+        "has_image": True,
+        "image_url": "/api/v1/plumber/readings/555/image/",
+    },
+    response_only=True,
+)
+READING_NOT_FOUND_EXAMPLE = OpenApiExample(
+    "Reading not visible to the caller",
+    value={"detail": "Not found."},
+    response_only=True,
+)
+WORKLIST_ASSIGNMENT_EXAMPLE = OpenApiExample(
+    "Route Assignment with ordered active stops",
+    value={
+        "assignment_id": 42,
+        "route_id": 7,
+        "route_name": "Poblacion North",
+        "route_code": "R-007",
+        "billing_period": "2026-01",
+        "status": "active",
+        "total_stops": 2,
+        "completed_stops": 1,
+        "remaining_stops": 1,
+        "stops": [
+            {
+                "route_stop_id": 101,
+                "sequence": 1,
+                "account_number": "ACC-2026-001",
+                "customer_name": "Maria Santos",
+                "address": "12 Rizal Street",
+                "barangay": "Poblacion",
+                "account_status": "active",
+                "meter_serial_number": "MTR-2026-001",
+                "meter_initial_reading": "100.000",
+                "meter_is_active": True,
+                "is_writable": False,
+                "previous_reading": "110.000",
+                "reading_state": "pending",
+                "reading_id": 555,
+                "current_reading": "120.500",
+                "consumption": "10.500",
+                "is_abnormal": False,
+                "meter_condition": "normal",
+                "has_image": True,
+                "image_url": "/api/v1/plumber/readings/555/image/",
+            },
+            {
+                "route_stop_id": 102,
+                "sequence": 2,
+                "account_number": "ACC-2026-002",
+                "customer_name": "Jose Cruz",
+                "address": "48 Mabini Street",
+                "barangay": "Poblacion",
+                "account_status": "active",
+                "meter_serial_number": "MTR-2026-002",
+                "meter_initial_reading": "40.000",
+                "meter_is_active": True,
+                "is_writable": True,
+                "previous_reading": "145.000",
+                "reading_state": "not_started",
+                "reading_id": None,
+                "current_reading": None,
+                "consumption": None,
+                "is_abnormal": False,
+                "meter_condition": None,
+                "has_image": False,
+                "image_url": None,
+            },
+        ],
+    },
+    response_only=True,
+)
